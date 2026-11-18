@@ -93,6 +93,7 @@ pub const DOMAIN_FLAG_DNS_MANAGED: u8 = 1 << 4;
 pub const DOMAIN_FLAG_SUB_ADDRESSING_LOCAL_LOOKUP: u8 = 1 << 5;
 pub const DOMAIN_FLAG_DISABLED: u8 = 1 << 6;
 
+#[cfg(feature = "enterprise")]
 // SPDX-SnippetBegin
 // SPDX-FileCopyrightText: 2020 Stalwart Labs <hello@stalw.art>
 // SPDX-License-Identifier: LicenseRef-SEL
@@ -460,6 +461,7 @@ impl DomainCache {
         true
     }
 
+    #[cfg(feature = "enterprise")]
     // SPDX-SnippetBegin
     // SPDX-FileCopyrightText: 2020 Stalwart Labs <hello@stalw.art>
     // SPDX-License-Identifier: LicenseRef-SEL
