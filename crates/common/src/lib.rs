@@ -177,6 +177,8 @@ pub const KV_LOCK_CONFIG_MIGRATION: u8 = 27;
 pub const KV_RATE_LIMIT_GATEWAY: u8 = 28;
 pub const KV_SCHEDULING: u8 = 29;
 pub const KV_RATE_LIMIT_SCHEDULING: u8 = 30;
+// Fork-only prefix, far above upstream's sequential numbering.
+pub const KV_RATE_LIMIT_RCPT_AUTH: u8 = 200;
 
 #[derive(Clone)]
 pub struct Server {
