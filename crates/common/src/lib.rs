@@ -180,6 +180,8 @@ pub const KV_LOCK_EXCHANGE_SESSION: u8 = 24;
 pub const KV_EXCHANGE_SUBMIT: u8 = 25;
 #[cfg(feature = "exchange")]
 pub const KV_LOCK_EXCHANGE_SUBMIT: u8 = 26;
+// Fork-only prefix, far above upstream's sequential numbering.
+pub const KV_RATE_LIMIT_RCPT_AUTH: u8 = 200;
 
 #[derive(Clone)]
 pub struct Server {
