@@ -5,7 +5,7 @@
  */
 
 use crate::{
-    inbound::{NO_REPLY, auth::SaslToken},
+    inbound::{NO_REPLY, auth::SaslToken, login_limit::SessionOrigin},
     queue::{QueueId, RCPT_REWRITTEN},
 };
 use common::{
@@ -109,6 +109,7 @@ pub struct SessionData {
     pub spf_ehlo: Option<SpfOutput>,
     pub spf_mail_from: Option<SpfOutput>,
     pub dnsbl_error: Option<Vec<u8>>,
+    pub origin: SessionOrigin,
 }
 
 #[derive(Clone, Debug)]
@@ -190,6 +191,7 @@ impl SessionData {
             spf_ehlo: None,
             spf_mail_from: None,
             dnsbl_error: None,
+            origin: SessionOrigin::Network,
         }
     }
 }
@@ -331,6 +333,7 @@ impl SessionData {
             spf_ehlo: None,
             spf_mail_from: None,
             dnsbl_error: None,
+            origin: SessionOrigin::Internal,
         }
     }
 }

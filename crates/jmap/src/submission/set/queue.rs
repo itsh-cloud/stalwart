@@ -14,7 +14,7 @@ use email::submission::{Delivered, DeliveryResults, DeliveryStatus, QUEUED_REPLY
 use jmap_proto::error::set::{SetError, SetErrorType};
 use smtp::{
     core::{Session, SessionData, State},
-    inbound::data::MessageOrigin,
+    inbound::{data::MessageOrigin, login_limit::SessionOrigin},
     queue::{Status, spool::SmtpSpool},
 };
 use smtp_proto::{MailFrom, RcptTo};
@@ -42,7 +42,7 @@ impl OutgoingMessage {
         instance: &Arc<ServerInstance>,
         account_id: u32,
     ) -> Result<SubmittedMessage, SubmissionFailure> {
-        let session = Session::<NullIo>::local(
+        let mut session = Session::<NullIo>::local(
             server.clone(),
             instance.clone(),
             SessionData::local(
@@ -56,6 +56,7 @@ impl OutgoingMessage {
                 0,
             ),
         );
+        session.data.origin = SessionOrigin::Submission;
 
         tokio::spawn(self.submit_to(session, MessageOrigin::Submission { account_id }))
             .await
