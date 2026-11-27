@@ -224,8 +224,17 @@ impl MailboxSet for Server {
                                 .with_description("You are not allowed to modify this mailbox."),
                         );
                         continue 'update;
-                    } else if object.contains_key(&Key::Property(MailboxProperty::ShareWith))
-                        && !acl.contains(Acl::Share)
+                    } else if !acl.contains(Acl::Share)
+                        && object.keys().any(|key| match key {
+                            Key::Property(MailboxProperty::ShareWith) => true,
+                            Key::Property(MailboxProperty::Pointer(pointer)) => matches!(
+                                pointer.first(),
+                                Some(JsonPointerItem::Key(Key::Property(
+                                    MailboxProperty::ShareWith
+                                )))
+                            ),
+                            _ => false,
+                        })
                     {
                         ctx.response.not_updated.append(
                             id,

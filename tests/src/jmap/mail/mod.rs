@@ -14,6 +14,7 @@ pub mod query;
 pub mod query_changes;
 pub mod search_snippet;
 pub mod set;
+pub mod share_right;
 pub mod sieve_script;
 pub mod submission;
 pub mod thread_get;
