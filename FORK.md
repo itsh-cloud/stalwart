@@ -1,8 +1,8 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries four behavioural patches plus build changes. Everything else is
-upstream.
+and carries four behavioural patches, security fixes backported from upstream
+1.0.0 and 1.2.1, and build changes. Everything else is upstream.
 
 Base: **v0.16.27**. Branch: **`itsh/v0.16.27`**. This is the last 0.16 release and the
 source version `stalwart-migrate` requires for the move to 1.x.
@@ -253,10 +253,48 @@ login on the same IP, and an allowlisted IP. Run it with
 the one-hour window:
 `cargo test -p common --lib network::security::rcpt_auth_tests`.
 
-At v0.16.27 the `tests` crate does not compile as upstream ships it:
-`tests/src/webdav/cal_itip.rs:280` still calls `itip_merge_changes` without the
-`itip` argument it gained. The `tests` command above runs once that call passes
-`&message.message` as its second argument. The unit test does not need it.
+## Fixes backported from 1.0.0 and 1.2.1
+
+Security fixes from upstream 1.0.0 and 1.2.1 are ported to this branch. Each
+behaves as the upstream fix does and drops out on a move to 1.2.1 or later.
+
+IMAP strings with a CR or LF went out raw. `quoted_string` in
+`crates/imap-proto/src/protocol/mod.rs` escaped only `\` and `"`, while JMAP
+`Mailbox/set` accepts a name with an interior line break, so a shared mailbox's
+name could inject lines into the sharee's `LIST`, `STATUS`, `ACL` or `QUOTA`
+responses. `quoted_string` now sends such a string as a literal.
+
+Custom keywords reached `FLAGS` unchecked in the same way. As in 1.0.0, JMAP
+`Email/set`, `Email/copy` and `Email/import` refuse a keyword that is not an
+IMAP atom, Sieve drops it, and `FLAGS` leaves it out, which also covers
+keywords already stored. IMAP still accepts such flags, as upstream does. Also
+from 1.0.0, quoted strings, string literals, `BINARY` text and `PREVIEW` drop
+NUL. Message bytes in `BODY[]` and `RFC822` items are sent unchanged.
+
+`x:AppPassword/set` and `x:ApiKey/set` found a credential by id whatever its
+type. In `crates/jmap/src/registry/mapping/account.rs` either call could
+therefore update the account password, or clear its TOTP, without the current
+secret that `x:AccountPassword/set` requires, and either type could update or
+destroy the other's credentials. Updates and destroys now match only a
+credential of the type named by the method.
+
+A `shareWith` pointer patch such as `"shareWith/<id>/mayShare"` skipped the share
+right. `crates/jmap/src/mailbox/set.rs` refused `shareWith` without it only when
+the whole property was set, so a sharee with the rename right but not the share
+right could change a mailbox's permissions. Pointer patches into `shareWith` now
+need the share right too.
+
+Run the tests with:
+
+```sh
+cargo test -p imap_proto --lib
+STORE=RocksDb RUST_MIN_STACK=16777216 cargo test -p tests --lib \
+  system::credential_scope::secondary_credential_set_stays_within_its_type -- --exact
+STORE=RocksDb RUST_MIN_STACK=16777216 cargo test -p tests --lib \
+  jmap::mail::share_right::share_with_pointer_patch_needs_share_right -- --exact
+STORE=RocksDb RUST_MIN_STACK=16777216 cargo test -p tests --lib \
+  imap::shared_strings::shared_mailbox_strings_cannot_inject_lines -- --exact
+```
 
 ## Licensing and the build
 
