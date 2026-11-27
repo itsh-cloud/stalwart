@@ -198,6 +198,12 @@ pub trait ImapResponse {
     fn serialize(self) -> Vec<u8>;
 }
 
+#[cold]
+#[inline(never)]
+fn without_nul(text: &str) -> String {
+    text.replace('\0', "")
+}
+
 pub fn quoted_string(buf: &mut Vec<u8>, text: &str) {
     if text.as_bytes().iter().any(|ch| b"\r\n".contains(ch)) {
         literal_string(buf, text.as_bytes());
@@ -205,6 +211,9 @@ pub fn quoted_string(buf: &mut Vec<u8>, text: &str) {
     }
     buf.push(b'"');
     for &c in text.as_bytes() {
+        if c == 0 {
+            continue;
+        }
         if c == b'\\' || c == b'"' {
             buf.push(b'\\');
         }
@@ -214,7 +223,9 @@ pub fn quoted_string(buf: &mut Vec<u8>, text: &str) {
 }
 
 pub fn quoted_or_literal_string(buf: &mut Vec<u8>, text: &str) {
-    if text.as_bytes().iter().any(|ch| b"\\\"\r\n".contains(ch)) {
+    if text.as_bytes().contains(&0) {
+        quoted_or_literal_string(buf, &without_nul(text))
+    } else if text.as_bytes().iter().any(|ch| b"\\\"\r\n".contains(ch)) {
         literal_string(buf, text.as_bytes())
     } else {
         buf.push(b'"');
@@ -231,7 +242,9 @@ pub fn quoted_or_literal_string_or_nil(buf: &mut Vec<u8>, text: Option<&str>) {
 }
 
 pub fn quoted_or_literal_encoded_string(buf: &mut Vec<u8>, text: &str, is_utf8: bool) {
-    if is_utf8 || text.is_ascii() {
+    if text.as_bytes().contains(&0) {
+        quoted_or_literal_encoded_string(buf, &without_nul(text), is_utf8);
+    } else if is_utf8 || text.is_ascii() {
         quoted_or_literal_string(buf, text);
     } else {
         buf.extend_from_slice(b"\"=?utf-8?B?");
@@ -261,10 +274,22 @@ pub fn quoted_string_or_nil(buf: &mut Vec<u8>, text: Option<&str>) {
 }
 
 pub fn literal_string(buf: &mut Vec<u8>, text: &[u8]) {
+    if text.contains(&0) {
+        let text = text
+            .iter()
+            .copied()
+            .filter(|&ch| ch != 0)
+            .collect::<Vec<_>>();
+        return push_literal(buf, &text);
+    }
+    push_literal(buf, text);
+}
+
+pub fn push_literal(buf: &mut Vec<u8>, bytes: &[u8]) {
     buf.push(b'{');
-    buf.extend_from_slice(text.len().to_string().as_bytes());
+    buf.extend_from_slice(bytes.len().to_string().as_bytes());
     buf.extend_from_slice(b"}\r\n");
-    buf.extend_from_slice(text);
+    buf.extend_from_slice(bytes);
 }
 
 pub fn literal_string_slice(buf: &mut Vec<u8>, text: &SliceRange<'_>) {
@@ -830,7 +855,10 @@ impl Display for Command {
 #[cfg(test)]
 mod tests {
     use crate::parser::parse_sequence_set;
-    use crate::protocol::{ObjectId, SerializeResponse, quoted_string};
+    use crate::protocol::{
+        ObjectId, SerializeResponse, literal_string, quoted_or_literal_encoded_string,
+        quoted_or_literal_string, quoted_string,
+    };
     use types::id::Id;
 
     #[test]
@@ -928,6 +956,26 @@ mod tests {
         ] {
             let mut buf = Vec::new();
             quoted_string(&mut buf, text);
+            assert_eq!(String::from_utf8(buf).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn strings_drop_nul() {
+        let encoded =
+            |buf: &mut Vec<u8>, text: &str| quoted_or_literal_encoded_string(buf, text, false);
+        let literal = |buf: &mut Vec<u8>, text: &str| literal_string(buf, text.as_bytes());
+        for (serialize, text, expected) in [
+            (quoted_string as fn(&mut Vec<u8>, &str), "a\0b", "\"ab\""),
+            (quoted_string, "a\0\"b", "\"a\\\"b\""),
+            (quoted_string, "a\0\r\nb", "{4}\r\na\r\nb"),
+            (quoted_or_literal_string, "a\0b", "\"ab\""),
+            (encoded, "a\0b", "\"ab\""),
+            (encoded, "ä\0", "\"=?utf-8?B?w6Q=?=\""),
+            (literal, "a\0b", "{2}\r\nab"),
+        ] {
+            let mut buf = Vec::new();
+            serialize(&mut buf, text);
             assert_eq!(String::from_utf8(buf).unwrap(), expected);
         }
     }

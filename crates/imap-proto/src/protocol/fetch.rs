@@ -9,7 +9,7 @@ use super::{
     quoted_or_literal_encoded_string_or_nil, quoted_or_literal_string,
     quoted_or_literal_string_or_nil, quoted_rfc2822_or_nil, quoted_timestamp,
 };
-use crate::protocol::literal_string_slice;
+use crate::protocol::{literal_string_slice, push_literal};
 use mail_parser::DateTime;
 use std::borrow::Cow;
 use utils::chained_bytes::SliceRange;
@@ -780,7 +780,7 @@ impl DataItem<'_> {
                 } else {
                     buf.extend_from_slice(b"] ");
                 }
-                literal_string(buf, contents);
+                push_literal(buf, contents);
             }
             DataItem::Envelope { envelope } => {
                 buf.extend_from_slice(b"ENVELOPE ");
@@ -1366,6 +1366,19 @@ mod tests {
 
             assert_eq!(String::from_utf8(buf).unwrap(), expected_response);
         }
+    }
+
+    #[test]
+    fn serialize_body_section_keeps_nul() {
+        let mut buf = Vec::new();
+        super::DataItem::BodySection {
+            sections: vec![],
+            origin_octet: None,
+            contents: b"a\0b"[..].into(),
+        }
+        .serialize(&mut buf, false);
+
+        assert_eq!(buf, b"BODY[] {3}\r\na\0b");
     }
 
     #[test]
