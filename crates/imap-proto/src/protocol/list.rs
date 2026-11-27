@@ -359,6 +359,36 @@ mod tests {
     }
 
     #[test]
+    fn serialize_list_item_with_line_break() {
+        let item = ListItem::new("Evil\r\n* 3 EXISTS");
+
+        for (is_rev2, is_utf8, expected) in [
+            (
+                true,
+                true,
+                concat!(
+                    "* LIST () \"/\" {16}\r\nEvil\r\n* 3 EXISTS ",
+                    "(\"OLDNAME\" (\"Evil&AA0ACg-* 3 EXISTS\"))\r\n"
+                ),
+            ),
+            (
+                false,
+                true,
+                "* LIST () \"/\" {16}\r\nEvil\r\n* 3 EXISTS\r\n",
+            ),
+            (
+                false,
+                false,
+                "* LIST () \"/\" \"Evil&AA0ACg-* 3 EXISTS\"\r\n",
+            ),
+        ] {
+            let mut buf = Vec::new();
+            item.serialize(&mut buf, is_rev2, is_utf8, false);
+            assert_eq!(String::from_utf8(buf).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn serialize_list() {
         let mut response = super::Response {
             list_items: vec![

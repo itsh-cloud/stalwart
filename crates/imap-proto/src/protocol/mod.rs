@@ -199,6 +199,10 @@ pub trait ImapResponse {
 }
 
 pub fn quoted_string(buf: &mut Vec<u8>, text: &str) {
+    if text.as_bytes().iter().any(|ch| b"\r\n".contains(ch)) {
+        literal_string(buf, text.as_bytes());
+        return;
+    }
     buf.push(b'"');
     for &c in text.as_bytes() {
         if c == b'\\' || c == b'"' {
@@ -819,7 +823,7 @@ impl Display for Command {
 #[cfg(test)]
 mod tests {
     use crate::parser::parse_sequence_set;
-    use crate::protocol::{ObjectId, SerializeResponse};
+    use crate::protocol::{ObjectId, SerializeResponse, quoted_string};
     use types::id::Id;
 
     #[test]
@@ -904,6 +908,21 @@ mod tests {
                 Id::from(3u32)
             )
         );
+    }
+
+    #[test]
+    fn quoted_string_falls_back_to_literal() {
+        for (text, expected) in [
+            ("a\r\nb", "{4}\r\na\r\nb"),
+            ("a\rb", "{3}\r\na\rb"),
+            ("a\nb", "{3}\r\na\nb"),
+            ("Sent", "\"Sent\""),
+            ("a\"b\\c", "\"a\\\"b\\\\c\""),
+        ] {
+            let mut buf = Vec::new();
+            quoted_string(&mut buf, text);
+            assert_eq!(String::from_utf8(buf).unwrap(), expected);
+        }
     }
 
     #[test]
