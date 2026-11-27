@@ -523,7 +523,7 @@ pub(crate) async fn account_set(
                 if let Some(mut old_credential) = account
                     .credentials
                     .values_mut()
-                    .find(|credential| credential.credential_id() == id)
+                    .find(|credential| is_secondary_credential(credential, set.object_type, id))
                 {
                     let mut credential = old_credential.clone();
                     let mut unpatched_properties = VecMap::new();
@@ -608,21 +608,11 @@ pub(crate) async fn account_set(
                     .credentials
                     .0
                     .inner
-                    .iter_mut()
-                    .position(|c| c.value.credential_id() == id)
+                    .iter()
+                    .position(|c| is_secondary_credential(&c.value, set.object_type, id))
                 {
-                    let credentials = &mut account.credentials.inner_mut().inner;
-                    if !matches!(credentials[idx].value, Credential::Password(_)) {
-                        credentials.remove(idx);
-                        set.response.destroyed.push(id);
-                    } else {
-                        set.response.not_destroyed.append(
-                            id,
-                            SetError::forbidden().with_description(
-                                "Users are not allowed to destroy their own credentials.",
-                            ),
-                        );
-                    }
+                    account.credentials.inner_mut().inner.remove(idx);
+                    set.response.destroyed.push(id);
                 } else {
                     set.response.not_destroyed.append(id, SetError::not_found());
                 }
@@ -949,6 +939,14 @@ async fn unsupported_pgp_algorithm(
         Ok(Some(algorithm))
     } else {
         Ok(None)
+    }
+}
+
+fn is_secondary_credential(credential: &Credential, object_type: ObjectType, id: Id) -> bool {
+    match (credential, object_type) {
+        (Credential::AppPassword(credential), ObjectType::AppPassword)
+        | (Credential::ApiKey(credential), ObjectType::ApiKey) => credential.credential_id == id,
+        _ => false,
     }
 }
 

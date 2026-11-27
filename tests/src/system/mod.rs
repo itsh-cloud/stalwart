@@ -8,6 +8,7 @@ pub mod antispam;
 pub mod archiving;
 pub mod authentication;
 pub mod authorization;
+pub mod credential_scope;
 pub mod crypto;
 pub mod delivery;
 pub mod directory;
