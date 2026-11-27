@@ -60,6 +60,10 @@ impl ImapConnection {
         }
     }
 
+    pub fn last_raw(&self) -> &[u8] {
+        &self.last_raw
+    }
+
     pub fn assert_last_contains_bytes(&self, pattern: &[u8]) -> &Self {
         if !self.last_raw.windows(pattern.len()).any(|w| w == pattern) {
             panic!(

@@ -788,7 +788,11 @@ impl DataItem<'_> {
             }
             DataItem::Flags { flags } => {
                 buf.extend_from_slice(b"FLAGS (");
-                for (pos, flag) in flags.iter().enumerate() {
+                for (pos, flag) in flags
+                    .iter()
+                    .filter(|flag| flag.is_serializable())
+                    .enumerate()
+                {
                     if pos > 0 {
                         buf.push(b' ');
                     }
@@ -1362,6 +1366,26 @@ mod tests {
 
             assert_eq!(String::from_utf8(buf).unwrap(), expected_response);
         }
+    }
+
+    #[test]
+    fn serialize_flags_drops_non_atom_keywords() {
+        let mut buf = Vec::new();
+        super::DataItem::Flags {
+            flags: vec![
+                Flag::Seen,
+                Flag::Keyword("x))\r\n* OK [ALERT] injected".into()),
+                Flag::Keyword("cr\rkeyword".into()),
+                Flag::Keyword("lf\nkeyword".into()),
+                Flag::Keyword("two words".into()),
+                Flag::Keyword("(paren".into()),
+                Flag::Keyword("paren)".into()),
+                Flag::Keyword("$label1".into()),
+            ],
+        }
+        .serialize(&mut buf, false);
+
+        assert_eq!(String::from_utf8(buf).unwrap(), "FLAGS (\\Seen $label1)");
     }
 
     #[test]

@@ -117,12 +117,41 @@ pub enum Keyword {
     Unsubscribed,
 }
 
+const ATOM_CHARS: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut ch = 0x21;
+    while ch < 0x7f {
+        table[ch] = !matches!(
+            ch as u8,
+            b'(' | b')' | b'{' | b']' | b'%' | b'*' | b'"' | b'\\'
+        );
+        ch += 1;
+    }
+    table
+};
+
 impl Keyword {
     pub const MAX_LENGTH: usize = 128;
 
     pub fn parse(value: &str) -> Self {
         Self::try_parse(value)
             .unwrap_or_else(|| Keyword::Other(value.chars().take(Keyword::MAX_LENGTH).collect()))
+    }
+
+    pub fn try_from_jmap(value: &str) -> Option<Self> {
+        Self::try_parse(value)
+            .or_else(|| Self::is_atom(value.as_bytes()).then(|| Self::parse(value)))
+    }
+
+    pub fn is_jmap_valid(&self) -> bool {
+        match self {
+            Keyword::Other(name) => Self::is_atom(name.as_bytes()),
+            _ => true,
+        }
+    }
+
+    pub fn is_atom(value: &[u8]) -> bool {
+        !value.is_empty() && value.iter().all(|&ch| ATOM_CHARS[usize::from(ch)])
     }
 
     pub fn from_other(value: String) -> Self {

@@ -5,7 +5,9 @@
  */
 
 use crate::{
-    blob::download::BlobDownload, changes::state::JmapCacheState, email::ingested_into_object,
+    blob::download::BlobDownload,
+    changes::state::JmapCacheState,
+    email::{ingested_into_object, invalid_keywords},
 };
 use common::{Server, auth::AccessToken, ipc::PushNotification};
 use email::{
@@ -126,6 +128,11 @@ impl EmailImport for Server {
                     );
                     continue 'outer;
                 }
+            }
+
+            if !email.keywords.iter().all(Keyword::is_jmap_valid) {
+                response.not_created.append(id, invalid_keywords());
+                continue;
             }
 
             let MaybeIdReference::Id(blob_id) = email.blob_id else {

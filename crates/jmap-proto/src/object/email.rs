@@ -112,7 +112,9 @@ impl Property for EmailProperty {
         let allow_patch = key.is_none();
         if let Some(Key::Property(key)) = key {
             match key.patch_or_prop() {
-                EmailProperty::Keywords => EmailProperty::Keyword(Keyword::parse(value)).into(),
+                EmailProperty::Keywords => {
+                    Keyword::try_from_jmap(value).map(EmailProperty::Keyword)
+                }
                 EmailProperty::MailboxIds => match parse_ref(value) {
                     MaybeReference::Value(v) => Some(EmailProperty::IdValue(v)),
                     MaybeReference::Reference(v) => Some(EmailProperty::IdReference(v)),

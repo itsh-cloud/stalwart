@@ -19,6 +19,7 @@ pub mod messagelimit;
 pub mod objectid;
 pub mod pop;
 pub mod search;
+pub mod shared_strings;
 pub mod store;
 pub mod thread;
 pub mod uidbatches;

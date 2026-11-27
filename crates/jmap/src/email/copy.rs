@@ -6,7 +6,7 @@
 
 use crate::{
     changes::state::JmapCacheState,
-    email::{PatchResult, handle_email_patch, ingested_into_object},
+    email::{PatchResult, handle_email_patch, ingested_into_object, parse_keywords},
 };
 use common::{Server, auth::AccessToken, ipc::PushNotification};
 use email::{
@@ -119,11 +119,14 @@ impl JmapEmailCopy for Server {
                             })
                             .collect();
                     }
-                    (Key::Property(EmailProperty::Keywords), Value::Object(keywords_)) => {
-                        keywords = keywords_
-                            .into_expanded_boolean_set()
-                            .filter_map(|id| id.try_into_property()?.try_into_keyword())
-                            .collect();
+                    (Key::Property(EmailProperty::Keywords), keywords_ @ Value::Object(_)) => {
+                        match parse_keywords(keywords_) {
+                            Ok(keywords_) => keywords = keywords_,
+                            Err(err) => {
+                                response.not_created.append(id, err);
+                                continue 'create;
+                            }
+                        }
                     }
                     (Key::Property(EmailProperty::Pointer(pointer)), value) => {
                         match handle_email_patch(&pointer, value) {

@@ -335,6 +335,13 @@ pub enum Flag {
 }
 
 impl Flag {
+    pub fn is_serializable(&self) -> bool {
+        match self {
+            Flag::Keyword(keyword) => Keyword::is_atom(keyword.as_bytes()),
+            _ => true,
+        }
+    }
+
     pub fn serialize(&self, buf: &mut Vec<u8>) {
         buf.extend_from_slice(match self {
             Flag::Seen => b"\\Seen",

@@ -39,6 +39,22 @@ pub(crate) enum PatchResult<'x> {
     Invalid(SetError<EmailProperty>),
 }
 
+pub(crate) fn parse_keywords<'x>(
+    keywords: Value<'x, EmailProperty, EmailValue>,
+) -> Result<Vec<Keyword>, SetError<EmailProperty>> {
+    keywords
+        .into_expanded_boolean_set()
+        .map(|keyword| keyword.try_into_property()?.try_into_keyword())
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(invalid_keywords)
+}
+
+pub(crate) fn invalid_keywords() -> SetError<EmailProperty> {
+    SetError::invalid_properties()
+        .with_property(EmailProperty::Keywords)
+        .with_description("Invalid keyword.")
+}
+
 pub(crate) fn handle_email_patch<'x>(
     pointer: &'x JsonPointer<EmailProperty>,
     value: Value<'_, EmailProperty, EmailValue>,

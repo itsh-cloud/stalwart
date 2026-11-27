@@ -7,7 +7,7 @@
 use crate::{
     blob::download::BlobDownload,
     changes::state::JmapCacheState,
-    email::{PatchResult, handle_email_patch, ingested_into_object},
+    email::{PatchResult, handle_email_patch, ingested_into_object, parse_keywords},
 };
 use common::{
     Server, auth::AccessToken, ipc::PushNotification, storage::index::ObjectIndexBuilder,
@@ -174,11 +174,14 @@ impl EmailSet for Server {
                             })
                             .collect();
                     }
-                    (EmailProperty::Keywords, Value::Object(keywords_)) => {
-                        keywords = keywords_
-                            .into_expanded_boolean_set()
-                            .filter_map(|id| id.try_into_property()?.try_into_keyword())
-                            .collect();
+                    (EmailProperty::Keywords, keywords_ @ Value::Object(_)) => {
+                        match parse_keywords(keywords_) {
+                            Ok(keywords_) => keywords = keywords_,
+                            Err(err) => {
+                                response.not_created.append(id, err);
+                                continue 'create;
+                            }
+                        }
                     }
                     (EmailProperty::Pointer(pointer), value) => {
                         match handle_email_patch(&pointer, value) {
@@ -863,15 +866,14 @@ impl EmailSet for Server {
                                 .collect(),
                         );
                     }
-                    (Key::Property(EmailProperty::Keywords), Value::Object(keywords_)) => {
-                        new_data.set_keywords(
-                            keywords_
-                                .into_expanded_boolean_set()
-                                .filter_map(|keyword| {
-                                    keyword.try_into_property()?.try_into_keyword()
-                                })
-                                .collect(),
-                        );
+                    (Key::Property(EmailProperty::Keywords), keywords @ Value::Object(_)) => {
+                        match parse_keywords(keywords) {
+                            Ok(keywords) => new_data.set_keywords(keywords),
+                            Err(err) => {
+                                response.not_updated.append(id, err);
+                                continue 'update;
+                            }
+                        }
                     }
                     (Key::Property(EmailProperty::Pointer(pointer)), value) => {
                         match handle_email_patch(&pointer, value) {

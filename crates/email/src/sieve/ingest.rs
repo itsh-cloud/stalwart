@@ -292,7 +292,7 @@ impl SieveScriptIngest for Server {
                     }
                     Event::Keep { flags, message_id } => {
                         if let Some(message) = messages.get_mut(message_id) {
-                            message.flags = flags.into_iter().map(Keyword::from).collect();
+                            message.flags = keywords(flags);
                             if !message.file_into.contains(&INBOX_ID) {
                                 message.file_into.push(INBOX_ID);
                             }
@@ -370,7 +370,7 @@ impl SieveScriptIngest for Server {
                         }
 
                         if let Some(message) = messages.get_mut(message_id) {
-                            message.flags = flags.into_iter().map(Keyword::from).collect();
+                            message.flags = keywords(flags);
                             if !message.file_into.contains(&target_id) {
                                 message.file_into.push(target_id);
                             }
@@ -775,6 +775,16 @@ impl SieveScriptIngest for Server {
             }
         }
     }
+}
+
+fn keywords(flags: Vec<String>) -> Vec<Keyword> {
+    flags
+        .into_iter()
+        .filter_map(|flag| {
+            Keyword::try_parse(&flag)
+                .or_else(|| Keyword::is_atom(flag.as_bytes()).then(|| Keyword::from_other(flag)))
+        })
+        .collect()
 }
 
 fn write_received_header(buf: &mut Vec<u8>, hostname: &str, id: u64) {
