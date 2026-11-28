@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries one behavioural patch plus build changes. Everything else is
+and carries two behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.2.1**. Branch: **`itsh/v1.2.1`**.
@@ -106,6 +106,41 @@ rate gets the shared IP banned. `tests/itsh/exchange.py` checks that failed
 EWS submissions refuse the login over EWS and SMTP without banning the IP,
 which fails on stock 1.2.1 too.
 
+## The read receipt hook patch
+
+`MdnSender::send` (`crates/smtp/src/reporting/mdn.rs`), which sends the read
+receipts of JMAP `MDN/send` and of Exchange, runs the DATA-stage MTA hooks
+before it queues a receipt.
+
+Upstream queues read receipts without a DATA stage, so no MTA hook sees them,
+while every other message a user sends passes the hooks. A deployment that
+enforces sending limits or records sent mail in a hook misses every read
+receipt.
+
+The hooks see the session's envelope, with the user's login, the identity's
+address as the sender and the receipt's recipients, and the generated receipt
+as the message (`run_mdn_hooks` in `crates/smtp/src/reporting/mdn_hooks.rs`).
+Their verdict applies as on the SMTP path. A reject, or a hook error with
+`tempFailOnError` on, leaves the receipt unqueued, and `MDN/send` reports it
+in `notSent`. A discard reports it as sent without queueing it. Changes to the
+headers, body and recipients apply, and a change of sender replaces the
+receipt's null return path.
+
+### Residual behaviour
+
+Milters and the spam filter still do not run for read receipts, as upstream.
+A hook sees the identity's address as the sender, while the receipt is queued
+with a null return path. `MDN/send` reports a rejected receipt as not queued,
+without the hook's reply text.
+
+### Accepting the change
+
+`tests/itsh/mdn_hooks.py` registers a hook and checks that it sees an accepted
+receipt with the user's login and the receipt's recipient and that the receipt
+is delivered, and that a rejecting hook stops the receipt and `MDN/send`
+reports it as not sent. It fails on stock 1.2.1, where the hook sees no
+receipt.
+
 ## Exchange
 
 The image compiles upstream's `exchange` feature (EWS, Autodiscover,
@@ -130,8 +165,9 @@ default), the same rule as CalDAV scheduling, and the tenant check behind it is
 `allowDirectoryQueries` and `shareFreeBusy` off.
 
 Exchange submissions count against the login, as described above. Exchange
-read receipts are sent by the same code as JMAP `MDN/send` and queue without
-the RCPT stage, so no recipient failure counts for them.
+read receipts are sent by the same code as JMAP `MDN/send`: they run the
+DATA-stage hooks, as described above, but queue without the RCPT stage, so no
+recipient failure counts for them.
 
 `tests/itsh/exchange.py` checks that neither EWS nor MAPI is served by default
 and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and
@@ -323,6 +359,11 @@ the JMAP and Exchange submissions. `MdnSender`
 without the RCPT stage, so no failure counts for it; the alarm and iMIP
 sessions in `crates/services` send on the server's own behalf. For each
 new locked SHA of the two git dependencies, push a branch to its mirror.
+
+The read receipt hook patch adds `crates/smtp/src/reporting/mdn_hooks.rs` and
+calls it from `MdnSender::send`. After rebasing, check that `MdnSender` still
+queues without `queue_message`, and drop the patch once upstream runs the
+hooks for read receipts itself.
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into
 `Dockerfile.itsh` and keep them pinned: a fixed Rust image tag, Zig digests from
