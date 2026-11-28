@@ -168,10 +168,9 @@ A file pulled in by `include!` or `#[path]` escapes that directory inference, so
 `Dockerfile.itsh` checks the binary itself as well: after the build,
 `.github/scripts/check_dep_info.sh` reads the dep-info file cargo writes next to
 it. It fails if the dep-info file is missing or lists nothing, or if a file it
-lists carries the SEL-only license line, bare or after `*`, `#` or `//`,
-without also carrying the dual-license header. The dep-info file holds what rustc read
-plus the inputs build scripts declare with `rerun-if-changed`, such as
-`resources/locales/i18n.yml`. It misses what a build script or proc-macro reads
+lists names `LicenseRef-SEL` without naming the dual license. The dep-info file
+holds what rustc read plus the inputs build scripts declare with
+`rerun-if-changed`, such as `resources/locales/i18n.yml`. It misses what a build script or proc-macro reads
 without declaring it. For workspace crates, pins cover that: the SEL check
 fails unless their build scripts and local proc-macros are exactly
 `BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by sha256, so new or
