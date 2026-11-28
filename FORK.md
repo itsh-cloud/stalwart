@@ -167,27 +167,27 @@ code sits nested in a block opened before it counts as ungated too.
 A file pulled in by `include!` or `#[path]` escapes that directory inference, so
 `Dockerfile.itsh` checks the binary itself as well: after the build,
 `.github/scripts/check_dep_info.sh` reads the dep-info file cargo writes next to
-it and fails if any file it lists carries the SEL-only license line in any
-comment style, unless the file also carries the dual-license header, or if the
-dep-info file is missing or lists nothing. The dep-info file holds what rustc
-read plus the inputs build scripts declare with `rerun-if-changed`, such as
-`resources/locales/i18n.yml`; it does not see what a build script or proc-macro
-reads without declaring it. That is covered by pins instead: the SEL check fails
-unless the compiled workspace crates with a build script are exactly
-`BUILD_SCRIPT_CRATES` and the proc-macro crates exactly `PROC_MACRO_CRATES`, so
-a new one fails the build until it has been read and pinned. At 1.2.1 those are
-the build scripts of `common`, which reads `resources/locales/i18n.yml`, and of
+it. It fails if the dep-info file is missing or lists nothing, or if a file it
+lists carries the SEL-only license line, bare or after `*`, `#` or `//`,
+without also carrying the dual-license header. The dep-info file holds what rustc read
+plus the inputs build scripts declare with `rerun-if-changed`, such as
+`resources/locales/i18n.yml`. It misses what a build script or proc-macro reads
+without declaring it, which pins cover instead: the SEL check fails unless the
+compiled workspace crates with a build script are exactly `BUILD_SCRIPT_CRATES`
+and the proc-macro crates exactly `PROC_MACRO_CRATES`, so a new one fails the
+build until what it reads has been reviewed and pinned. At 1.2.1 those are the
+build scripts of `common`, which reads `resources/locales/i18n.yml`, and of
 `nlp` and `fdb`, which read nothing, and the `trc/event-macro` proc-macro.
 `.dockerignore` lets `check_dep_info.sh` into the build context.
 
-The feature set is upstream's image's without `exchange`:
+The feature set is upstream's image's without `enterprise` and `exchange`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats`. Upstream
-turned `exchange` on in 1.2.0. It adds Exchange protocols (EWS, Autodiscover,
-ActiveSync, MAPI over HTTP), a new surface this deployment does not offer, so
-it stays off until there is a reason to revisit that. The runtime stage
-mirrors the musl stage of upstream's `Dockerfile.build`, so the image is a
-drop-in for `stalwartlabs/stalwart:<version>-alpine`: it runs as the
-`stalwart` user (2000), reads `/etc/stalwart/config.json`, keeps its data in
+turned `exchange` on in 1.2.0. It adds the Exchange protocols (EWS,
+Autodiscover, ActiveSync, MAPI over HTTP), a surface this image does not offer,
+so it stays off. The runtime stage mirrors the musl stage of upstream's
+`Dockerfile.build`, so the image is a drop-in for
+`stalwartlabs/stalwart:<version>-alpine`: it runs as the `stalwart` user
+(2000), reads `/etc/stalwart/config.json`, keeps its data in
 `/var/lib/stalwart` and has upstream's health check. The 0.16 images ran as root
 with no default arguments; the 1.x layout follows upstream instead, because
 deployments and the migration are written against upstream's image. The gated

@@ -5,11 +5,12 @@
 # with three differences:
 #
 #   1. Built WITHOUT the "enterprise" cargo feature. Every file licensed solely
-#      under LicenseRef-SEL is gated behind that feature, so the resulting
-#      binary is AGPL-3.0-only and redistributable. The gated features are inert
-#      without a licence key regardless.
-#   2. Built without the "exchange" feature, a protocol surface this deployment
-#      does not offer.
+#      under LicenseRef-SEL is gated behind that feature or sits in the scim
+#      crates, which this build does not compile, so the resulting binary is
+#      AGPL-3.0-only and redistributable. The gated features are inert without a
+#      licence key regardless.
+#   2. Built without the "exchange" feature, a protocol surface this image does
+#      not offer.
 #   3. No sccache. Upstream wires it to the GitHub Actions cache; buildx layer
 #      caching covers the rebuild path here.
 #
