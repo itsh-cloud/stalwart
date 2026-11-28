@@ -61,7 +61,7 @@ wrong way. Run them from the repository root after every rebase.
 |--------|--------|-------|
 | `sel_gating.sh` | `.github/scripts/check_sel_gating.py` | bash, cargo, python3 |
 | `dep_info.sh` | `.github/scripts/check_dep_info.sh` | sh |
-| `lock_layout.sh` | the lock check and the dependency build share one `RUN` in `Dockerfile.itsh` | sh |
+| `lock_layout.sh` | the lock check and the offline dependency build share one `RUN` in `Dockerfile.itsh` | sh |
 | `lock_trip.sh` | the lock check stops a build whose locked dependencies differ | docker |
 
 ```sh
