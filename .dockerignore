@@ -8,3 +8,4 @@
 !.cargo
 !Cargo.lock
 !Cargo.toml
+!.github/scripts/check_dep_info.sh
