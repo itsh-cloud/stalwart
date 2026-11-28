@@ -213,8 +213,9 @@ taken under AGPL-3.0-only.
 
 Upstream removed its test suites from this repository in 1.0.0, including the
 `tests` crate the 0.16 patches were tested in. `tests/itsh/` holds
-scripts that check the patch and the absorbed fixes against a running server;
-its `README.md` shows how to run them.
+scripts that check the patch and the absorbed fixes against a running server,
+and `tests/itsh/plants/` holds planted cases that each build check must catch;
+its `README.md` shows how to run both.
 
 ## Versioning
 
@@ -238,8 +239,9 @@ git switch -c itsh/vX.Y.Z vX.Y.Z
 git cherry-pick <every patch commit from the previous itsh branch>
 ```
 
-Then run `python3 .github/scripts/check_sel_gating.py`, the unit tests above and
-the scripts in `tests/itsh/`, and tag `vX.Y.Z-itsh.1`.
+Then run `python3 .github/scripts/check_sel_gating.py`, the unit tests above,
+the scripts in `tests/itsh/` and the plants in `tests/itsh/plants/`, and tag
+`vX.Y.Z-itsh.1`.
 
 Two build changes are carried as code: `scim` as an optional dependency in
 `crates/http/Cargo.toml` and `crates/main/Cargo.toml`, and the two `enterprise`
