@@ -165,10 +165,15 @@ upstream uses fails the check, so a marker cannot pass unseen. A snippet whose
 code sits nested in a block opened before it counts as ungated too.
 
 A file pulled in by `include!` or `#[path]` escapes that directory inference, so
-`Dockerfile.itsh` checks the binary itself as well: after the build it reads the
-dep-info file cargo writes next to it, which lists every source the compiler
-read, and fails if any of them carries the SEL-only file header, or if the
-dep-info file is missing or lists no sources.
+`Dockerfile.itsh` checks the binary itself as well: after the build,
+`.github/scripts/check_dep_info.sh` reads the dep-info file cargo writes next to
+it and fails if any file it lists carries the SEL-only license line in any
+comment style, unless the file also carries the dual-license header, or if the
+dep-info file is missing or lists nothing. The dep-info file holds what rustc
+read plus the inputs build scripts declare with `rerun-if-changed`, such as
+`resources/locales/i18n.yml`; it does not see what a build script or proc-macro
+reads without declaring it. `.dockerignore` lets that one script into the build
+context.
 
 The feature set is otherwise identical to upstream's image:
 `sqlite postgres mysql rocks s3 redis keep azure nats`. The runtime stage
