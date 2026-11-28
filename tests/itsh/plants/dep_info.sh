@@ -42,6 +42,10 @@ sed -e 's/LicenseRef-SEL$/LicenseRef-SEL  /' "$SRC/included.rs" > "$SRC/trailing
 sed -e 's/$/\r/' "$SRC/included.rs" > "$SRC/crlf.rs"
 printf '# SPDX-FileCopyrightText: 2020 Stalwart Labs LLC <hello@stalw.art>\n# SPDX-License-Identifier: LicenseRef-SEL\n\nkey:\n  en: "value"\n' > "$SRC/locales.yml"
 printf '// SPDX-License-Identifier: LicenseRef-SEL\n\npub fn sel() {}\n' > "$SRC/line_comment.rs"
+printf '/* SPDX-License-Identifier: LicenseRef-SEL */\n\npub fn sel() {}\n' > "$SRC/one_line.rs"
+# A glob in an input's name would match the clean sel.rs instead.
+cp "$SRC/included.rs" "$SRC/[s]el.rs"
+cp "$SRC/no_header.rs" "$SRC/sel.rs"
 cat > "$SRC/dual.rs" <<'EOF'
 /*
  * SPDX-FileCopyrightText: 2020 Stalwart Labs LLC <hello@stalw.art>
@@ -71,6 +75,10 @@ deps "$SRC/locales.yml"
 expect "SEL header in a #-comment" 1 "$SRC/locales.yml"
 deps "$SRC/line_comment.rs"
 expect "SEL header in a //-comment" 1 "$SRC/line_comment.rs"
+deps "$SRC/one_line.rs"
+expect "SEL header in a one-line block comment" 1 "$SRC/one_line.rs"
+deps "$SRC/[s]el.rs"
+expect "SEL-only input whose name is a glob" 1 "$SRC/[s]el.rs"
 
 # --- dep-info files the check cannot rely on fail
 rm -f "$DEPS"
