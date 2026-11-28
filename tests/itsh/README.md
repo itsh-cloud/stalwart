@@ -60,7 +60,9 @@ wrong way. Run them from the repository root after every rebase.
 | Script | Checks | Needs |
 |--------|--------|-------|
 | `sel_gating.sh` | `.github/scripts/check_sel_gating.py` | cargo, python3 |
+| `dep_info.sh` | `.github/scripts/check_dep_info.sh` | sh |
 
 ```sh
 tests/itsh/plants/sel_gating.sh
+tests/itsh/plants/dep_info.sh
 ```
