@@ -34,7 +34,7 @@ leaves out must be exactly UNBUILT_CRATES.
 Build scripts and proc-macros run at build time and can read files that neither
 this check nor check_dep_info.sh sees, so the compiled workspace crates that
 have one must be exactly BUILD_SCRIPT_CRATES and PROC_MACRO_CRATES, and their
-code must match the sha256 pinned there.
+build scripts and proc-macro sources must match the sha256 pinned there.
 """
 
 from __future__ import annotations

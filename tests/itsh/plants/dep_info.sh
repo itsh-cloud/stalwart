@@ -78,7 +78,7 @@ expect "SEL header in a //-comment" 1 "$SRC/line_comment.rs"
 deps "$SRC/one_line.rs"
 expect "SEL header in a one-line block comment" 1 "$SRC/one_line.rs"
 deps "$SRC/[s]el.rs"
-expect "SEL-only input whose name is a glob" 1 "$SRC/[s]el.rs"
+expect "SEL-only input whose name holds glob characters" 1 "$SRC/[s]el.rs"
 
 # --- dep-info files the check cannot rely on fail
 rm -f "$DEPS"
