@@ -172,8 +172,11 @@ comment style, unless the file also carries the dual-license header, or if the
 dep-info file is missing or lists nothing. The dep-info file holds what rustc
 read plus the inputs build scripts declare with `rerun-if-changed`, such as
 `resources/locales/i18n.yml`; it does not see what a build script or proc-macro
-reads without declaring it. `.dockerignore` lets that one script into the build
-context.
+reads without declaring it. That is covered by pins instead: the SEL check fails
+unless the compiled workspace crates with a build script are exactly
+`BUILD_SCRIPT_CRATES` and the proc-macro crates exactly `PROC_MACRO_CRATES`, so
+a new one fails the build until it has been read and pinned. `.dockerignore`
+lets `check_dep_info.sh` into the build context.
 
 The feature set is otherwise identical to upstream's image:
 `sqlite postgres mysql rocks s3 redis keep azure nats`. The runtime stage
