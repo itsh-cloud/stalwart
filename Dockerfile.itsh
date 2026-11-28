@@ -68,7 +68,8 @@ COPY --from=planner /app/recipe.json recipe.json
 # cook cannot take --locked (cargo-chef keeps the lock's "http <version>" entry
 # for the local http crate), so before any build script runs, check that its
 # skeleton resolves exactly the third-party packages Cargo.lock pins. The check
-# and the cook share one RUN so that no layer cache can keep the cook without it.
+# and the cook share one RUN so that no layer cache can keep the cook without it,
+# and the cook runs offline, on what the checked fetch cached.
 COPY Cargo.lock /tmp/real.lock
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
@@ -88,7 +89,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
         exit 1; \
     fi; \
     echo "lock check: $(wc -l < /tmp/locked.pins) third-party packages match Cargo.lock"; \
-    cargo chef cook --recipe-path recipe.json --zigbuild --release --target ${TARGET} \
+    cargo chef cook --recipe-path recipe.json --zigbuild --offline --release --target ${TARGET} \
       -p stalwart --no-default-features --features "${FEATURES}"
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
