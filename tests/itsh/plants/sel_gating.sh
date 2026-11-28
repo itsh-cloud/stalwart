@@ -159,5 +159,17 @@ else
   echo "FAIL  truncated cargo tree (exit $rc)"; fails=$((fails + 1))
 fi
 
+# --- build-time code the pins do not list
+fresh; printf 'fn main() {}\n' > "$WORK/crates/utils/build.rs"
+expect "unpinned build script" 1 "not pinned ['crates/utils']"
+fresh
+mkdir -p "$WORK/crates/utils/planted-macro/src"
+printf '[package]\nname = "planted_macro"\nversion = "0.0.1"\nedition = "2024"\n\n[lib]\nproc-macro = true\n' > "$WORK/crates/utils/planted-macro/Cargo.toml"
+: > "$WORK/crates/utils/planted-macro/src/lib.rs"
+sed -i 's|^\[dependencies\]$|[dependencies]\nplanted_macro = { path = "planted-macro" }|' "$WORK/crates/utils/Cargo.toml"
+# Record the new crate in the lock, as a real addition would.
+(cd "$WORK" && cargo metadata --format-version 1 > /dev/null 2>&1) || echo "PLANT FAILED: lock update"
+expect "unpinned proc-macro crate" 1 "not pinned ['crates/utils/planted-macro']"
+
 echo "failures: $fails"
 [ "$fails" -eq 0 ]
