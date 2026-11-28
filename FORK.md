@@ -170,13 +170,15 @@ A file pulled in by `include!` or `#[path]` escapes that directory inference, so
 it. It fails if the dep-info file is missing or lists nothing, or if a file it
 lists names `LicenseRef-SEL` without naming the dual license. The dep-info file
 holds what rustc read plus the inputs build scripts declare with
-`rerun-if-changed`, such as `resources/locales/i18n.yml`. It misses what a build script or proc-macro reads
-without declaring it. For workspace crates, pins cover that: the SEL check
-fails unless their build scripts and local proc-macros are exactly
-`BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by sha256, so new or
-changed build-time code fails until it has been read. A third-party proc-macro
-that reads a file without declaring it, such as `include-flate`'s `flate!`
-through jieba-rs, is covered by neither check.
+`rerun-if-changed`, such as `resources/locales/i18n.yml`. It misses what a
+build script or proc-macro reads without declaring it. For workspace crates,
+pins cover that: the SEL check fails unless their build scripts and local
+proc-macros are exactly `BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set
+and by the sha256 of each build script's own file and each proc-macro source,
+so new or changed build-time code fails until it is reviewed and re-pinned. A
+third-party proc-macro that reads a file without declaring it, such as
+`include-flate`'s `flate!`, which jieba-rs brings into the graph, is covered by
+neither check.
 `.dockerignore` lets `check_dep_info.sh` into the build context.
 
 The feature set is upstream's image's without `enterprise` and `exchange`:
