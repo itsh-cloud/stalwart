@@ -162,7 +162,7 @@ EOF
 chmod +x "$SCRATCH/bin/cargo"
 PATH=$SCRATCH/bin:$PATH expect "truncated cargo tree" 1 "crates/smtp"
 
-# --- build-time code the pins do not list
+# --- build-time code that differs from the pins
 fresh; printf 'fn main() {}\n' > "$WORK/crates/utils/build.rs"
 expect "unpinned build script" 1 "not pinned ['crates/utils']"
 fresh
@@ -173,6 +173,10 @@ sed -i 's|^\[dependencies\]$|[dependencies]\nplanted_macro = { path = "planted-m
 # Record the new crate in the lock, as a real addition would.
 (cd "$WORK" && cargo metadata --format-version 1 > /dev/null 2>&1) || echo "PLANT FAILED: lock update"
 expect "unpinned proc-macro crate" 1 "not pinned ['crates/utils/planted-macro']"
+fresh; printf '// planted\n' >> "$WORK/crates/nlp/build.rs"
+expect "changed pinned build script" 1 "crates/nlp/build.rs (sha256"
+fresh; printf '// planted\n' >> "$WORK/crates/trc/event-macro/src/lib.rs"
+expect "changed pinned proc-macro source" 1 "crates/trc/event-macro/src/lib.rs (sha256"
 
 echo "failures: $fails"
 [ "$fails" -eq 0 ]
