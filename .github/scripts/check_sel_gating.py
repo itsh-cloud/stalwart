@@ -22,7 +22,7 @@ continues a statement begun outside it cannot be gated and fails.
 
 Cargo features are per crate, so every gate is evaluated against the features
 `cargo tree` resolves for the crate that owns the file, and the check fails
-outright if any compiled crate has `enterprise` or `dev_mode` on. A line naming
+outright if any compiled crate has a FORBIDDEN_FEATURES feature on. A line naming
 `SPDX-SnippetBegin` or `LicenseRef-SEL` in a form the check does not parse fails
 as well, so a marker cannot slip past it by being written differently.
 
@@ -52,15 +52,18 @@ DUAL = "AGPL-3.0-only OR LicenseRef-SEL"
 IMAGE_FEATURES = set(re.search(
     r'^ARG FEATURES="([^"]+)"', pathlib.Path("Dockerfile.itsh").read_text(), re.M,
 ).group(1).split())
-# Features that must stay off in every compiled crate.
-FORBIDDEN_FEATURES = {"enterprise", "dev_mode"}
+# Features that must stay off in every compiled crate. Exchange is left out of
+# the image; its crates are in UNBUILT_CRATES.
+FORBIDDEN_FEATURES = {"enterprise", "dev_mode", "exchange"}
 
 ATTR_RE = re.compile(r"#\[cfg\((.*)\)\]")
 # Workspace members that -p stalwart does not compile with IMAGE_FEATURES.
-UNBUILT_CRATES = {"crates/scim", "crates/scim-proto"}
+UNBUILT_CRATES = {"crates/exchange", "crates/exchange-proto",
+                  "crates/scim", "crates/scim-proto"}
 # Compiled workspace crates with a build script, and what each one reads.
 BUILD_SCRIPT_CRATES = {
     "crates/common",  # resources/locales/i18n.yml, declared
+    "crates/fdb",  # nothing; sets a cfg from the target OS
     "crates/nlp",  # nothing; generates Unicode tables
 }
 # Compiled workspace crates that are proc-macros. event-macro reads only its input.
