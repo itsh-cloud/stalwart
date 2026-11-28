@@ -32,11 +32,11 @@ abuse ban rate's count, over a window of one hour instead of that rate's period
 and every later `RCPT TO` from that login is refused the same way before any
 lookup until the window ends. No IP is blocked on this path.
 
-A user's JMAP submissions run as local SMTP sessions and count against the same
-login. Each session carries its origin (`SessionOrigin` in
+A user's JMAP and Exchange submissions run as local SMTP sessions and count
+against the same login. Each session carries its origin (`SessionOrigin` in
 `crates/smtp/src/inbound/login_limit.rs`, which holds the fork's session-side
-code): a network client, a user's JMAP submission, or a message the server
-sends on its own, such as an iMIP reply or an alarm, which never counts.
+code): a network client, a user's JMAP or Exchange submission, or a message the
+server sends on its own, such as an iMIP reply or an alarm, which never counts.
 
 The counter is keyed by a hash of the login under its own prefix,
 `KV_RATE_LIMIT_RCPT_AUTH` (200). The unauthenticated counters' keys derive from
@@ -50,8 +50,8 @@ the lookup increments the counter by zero instead.
 
 - Unauthenticated sessions keep the IP and per-recipient ban unchanged.
 - Network clients from an allowlisted IP are exempt, as they are from the IP
-  ban. JMAP submissions connect from loopback, which is always allowlisted, so
-  for them the origin decides, not the IP.
+  ban. JMAP and Exchange submissions connect from loopback, which is always
+  allowlisted, so for them the origin decides, not the IP.
 - The limit belongs to the account: signing in by an alias or in another case
   counts against the same login.
 - The per-session `maxFailures` limit (`MtaStageRcpt`) applies to both paths
@@ -73,10 +73,14 @@ through the mailbox. In return a login can probe more addresses per day than
 the abuse ban rate allows an IP: with the default one-day period, 24 windows of
 the same count.
 
-A JMAP submission made as a group account, which any member may do, counts
-against the group, not the member. So any member can hold the group's JMAP
-sending for up to an hour, and each group gives a member one more budget to
-probe with.
+A JMAP or Exchange submission made as a group account, which any member may
+do, counts against the group, not the member. So any member can hold the
+group's sending for up to an hour, and each group gives a member one more
+budget to probe with. More generally, an Exchange submission counts against
+the mailbox it is sent from (`queue()` in `crates/exchange/src/submit.rs`
+builds the session for that account), which `submit()` allows for the login's
+own, a group it is a member of, or any account for a login with the
+impersonation permission.
 
 Both checks fail open on a rate-store error, as upstream's IP check does.
 
@@ -98,7 +102,41 @@ reconnecting login, an unaffected second login on the same IP, an allowlisted
 IP whose failures do not count afterwards, an account signing in by its alias
 and in upper case, and failed JMAP submissions refusing the login over JMAP and
 SMTP. It fails on stock 1.2.1, where the first authenticated login over the
-rate gets the shared IP banned.
+rate gets the shared IP banned. `tests/itsh/exchange.py` checks that failed
+EWS submissions refuse the login over EWS and SMTP without banning the IP,
+which fails on stock 1.2.1 too.
+
+## Exchange
+
+The image compiles upstream's `exchange` feature (EWS, Autodiscover,
+ActiveSync and MAPI over HTTP), as upstream's image has since 1.2.0. It is off
+until `x:Exchange.enable` is set: `crates/http/src/request.rs` serves the
+Exchange paths only when it is on.
+
+When it is on, the Exchange address book (NSPI, the offline address book, EWS
+`ResolveNames` and `FindPeople`, and ActiveSync's GAL search) follows
+`allowDirectoryQueries` in the sharing settings, as JMAP `Principal/get` and
+`Principal/query` and DAV principal search do. Scans go through
+`DirectoryScan::open` (`crates/exchange/src/mapi/nspi/scan.rs`), which `Book`
+wraps, and lookups of one address through `visible_ref` and `visible_key`.
+With the flag off, an account finds no other account unless it holds
+`sysAccountQuery`. The scan's tenant filter is `enterprise` code, so this build
+has no tenant scope there: with the flag on, every account finds every other.
+
+Free/busy does not follow that flag. EWS `GetUserAvailability` resolves any
+address and grants by `shareFreeBusy` in the calendar settings (on by
+default), the same rule as CalDAV scheduling, and the tenant check behind it is
+`enterprise` code as well. A multi-tenant deployment keeps
+`allowDirectoryQueries` and `shareFreeBusy` off.
+
+Exchange submissions count against the login, as described above. Exchange
+read receipts are sent by the same code as JMAP `MDN/send` and queue without
+the RCPT stage, so no recipient failure counts for them.
+
+`tests/itsh/exchange.py` checks that neither EWS nor MAPI is served by default
+and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and
+`FindPeople` find another account only with `allowDirectoryQueries` on. Both
+checks hold on stock 1.2.1.
 
 ## Patches upstream absorbed
 
@@ -135,7 +173,7 @@ which upstream depends on unconditionally. Every use of `scim` is behind
 `enterprise`, so this fork makes it an optional dependency of `http` and `main`
 that only `enterprise` turns on, and neither crate is compiled here.
 
-Dual-licensed files in the compiled crates also hold 2104 SEL-only snippets
+Dual-licensed files in the compiled crates also hold 2123 SEL-only snippets
 between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. All but two are already
 excluded from this build: `DOMAIN_FLAG_SCIM_PROVISIONING` and
 `DomainCache::allows_scim_provisioning` in `crates/common/src/auth/mod.rs`.
@@ -149,9 +187,9 @@ image build and fails if upstream ever adds an SEL-licensed file or snippet that
 is reachable in this build.
 
 The check asks `cargo tree` which workspace crates this build compiles and with
-which features, fails unless the ones left out are exactly `exchange`,
-`exchange-proto`, `scim` and `scim-proto`, and skips their files. It fails
-outright if `enterprise`, `dev_mode` or `exchange` is on in any compiled crate,
+which features, fails unless the ones left out are exactly `scim` and
+`scim-proto`, and skips their files. It fails outright if `enterprise` or
+`dev_mode` is on in any compiled crate,
 which a dependency edge can do without touching `Dockerfile.itsh`. It then
 follows each SEL-only file's parent module chain, inferred from the directory
 layout, and accepts a gate only when its `cfg` is false for the features of the
@@ -181,11 +219,9 @@ third-party proc-macro that reads a file without declaring it, such as
 neither check.
 `.dockerignore` lets `check_dep_info.sh` into the build context.
 
-The feature set is upstream's image's without `enterprise` and `exchange`:
-`sqlite postgres mysql rocks foundationdb s3 redis keep azure nats`. Upstream
-turned `exchange` on in 1.2.0. It adds the Exchange protocols (EWS,
-Autodiscover, ActiveSync, MAPI over HTTP), a surface this image does not offer,
-so it stays off. The runtime stage mirrors the musl stage of upstream's
+The feature set is upstream's image's without `enterprise`:
+`sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.
+The runtime stage mirrors the musl stage of upstream's
 `Dockerfile.build`, so the image is a drop-in for
 `stalwartlabs/stalwart:<version>-alpine`: it runs as the `stalwart` user
 (2000), reads `/etc/stalwart/config.json`, keeps its data in
@@ -272,7 +308,8 @@ same.
 The recipient failure patch touches `handle_rcpt_to` and `rcpt_error` in
 `crates/smtp/src/inbound/rcpt.rs`, adds `crates/smtp/src/inbound/login_limit.rs`
 and an `origin` field to `SessionData` in `crates/smtp/src/core/mod.rs`, marks
-the JMAP submission session in `crates/jmap/src/submission/set.rs`, adds
+the JMAP and Exchange submission sessions in `crates/jmap/src/submission/set.rs`
+and `crates/exchange/src/submit.rs`, adds
 `is_rcpt_fail_limited` next to `is_rcpt_fail2banned` with its own
 `KV_RATE_LIMIT_RCPT_AUTH` prefix in `crates/common/src/lib.rs`, and adds that
 prefix to the rate limiter reset in
@@ -280,13 +317,11 @@ prefix to the rate limiter reset in
 that `rcpt_error` is still the only caller of `is_rcpt_fail2banned`, that every
 `SessionData::local` session that runs `handle_rcpt_to` on a user's behalf is
 marked as a submission, that upstream has not taken prefix 200, and that the
-reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.2.1 the JMAP
-submission is the only such session. `MdnSender`
+reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.2.1 those are
+the JMAP and Exchange submissions. `MdnSender`
 (`crates/smtp/src/reporting/mdn.rs`) sends a user's read receipts but queues
 without the RCPT stage, so no failure counts for it; the alarm and iMIP
-sessions in `crates/services` send on the server's own behalf. Exchange's
-submission (`crates/exchange/src/submit.rs`) runs the RCPT stage for a user
-but is not compiled here; enabling `exchange` means marking it too. For each
+sessions in `crates/services` send on the server's own behalf. For each
 new locked SHA of the two git dependencies, push a branch to its mirror.
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into

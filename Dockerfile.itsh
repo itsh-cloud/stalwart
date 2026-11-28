@@ -2,22 +2,20 @@
 #
 # ITSH fork image. Mirrors the musl runtime stage of upstream's Dockerfile.build,
 # so it is a drop-in replacement for stalwartlabs/stalwart:<version>-alpine,
-# with three differences:
+# with two differences:
 #
 #   1. Built WITHOUT the "enterprise" cargo feature. Every file licensed solely
 #      under LicenseRef-SEL is gated behind that feature or sits in the scim
 #      crates, which this build does not compile, so the resulting binary is
 #      AGPL-3.0-only and redistributable. The gated features are inert without a
 #      licence key regardless.
-#   2. Built without the "exchange" feature, a protocol surface this image does
-#      not offer.
-#   3. No sccache. Upstream wires it to the GitHub Actions cache; buildx layer
+#   2. No sccache. Upstream wires it to the GitHub Actions cache; buildx layer
 #      caching covers the rebuild path here.
 #
 # The feature set is otherwise identical to upstream's image.
 
 ARG TARGET=x86_64-unknown-linux-musl
-ARG FEATURES="sqlite postgres mysql rocks foundationdb s3 redis keep azure nats"
+ARG FEATURES="sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange"
 ARG ZIG_VERSION=0.17.0
 ARG ZIG_SHA256_X86_64=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 ARG ZIG_SHA256_AARCH64=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8

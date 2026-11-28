@@ -7,12 +7,14 @@ library only. Each prints one line per check and exits non-zero if any fails.
 
 | Script | Checks |
 |--------|--------|
+| `exchange.py` | Exchange is off by default; when on, its address book follows `allowDirectoryQueries` and its submissions count against the login |
 | `header_search.py` | `SEARCH HEADER Message-ID` matches the whole value, not any one token |
 | `oauth_scoped_credentials.py` | an app password or API key cannot authorize an OAuth client |
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
 
-`rcpt_fail_limit.py` changes the server's abuse ban rate and recipient stage
-settings, and every script creates accounts. Use a scratch server only.
+`rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
+recipient stage settings, `exchange.py` also turns Exchange on, and every
+script creates accounts. Use a scratch server only.
 
 ## Start a server
 
@@ -35,8 +37,9 @@ The server creates its default listeners on the first start.
 
 Run the scripts in the server's network namespace. The management API is then
 reached on loopback, which the server always allowlists, and SMTP on the
-container's own address, which it does not. `rcpt_fail_limit.py` needs both: it
-gets the client address banned and must still reach the API to undo the ban.
+container's own address, which it does not. `rcpt_fail_limit.py` and
+`exchange.py` need both: they check whether the client address gets banned and
+must still reach the API to undo a ban.
 
 ```sh
 docker run --rm --network container:stalwart-acceptance \

@@ -112,15 +112,7 @@ expect "snippet opening deeper inside a block from outside it" 1 "$DUAL_FILE:"
 fresh
 sed -i -E 's|^common = \{ path = +"../common" \}|common = { path = "../common", features = ["enterprise"] }|' "$WORK/crates/smtp/Cargo.toml"
 grep -q 'features = \["enterprise"\]' "$WORK/crates/smtp/Cargo.toml" || echo "PLANT FAILED: smtp dependency edge"
-expect "enterprise turned on through a dependency edge" 1 "enterprise"
-fresh
-sed -i -E 's|^common = \{ path = +"../common" \}|common = { path = "../common", features = ["exchange"] }|' "$WORK/crates/smtp/Cargo.toml"
-grep -q 'features = \["exchange"\]' "$WORK/crates/smtp/Cargo.toml" || echo "PLANT FAILED: smtp dependency edge"
-expect "exchange turned on through a dependency edge" 1 "crates/common: exchange"
-fresh
-sed -i -E 's|^(ARG FEATURES=".*)"$|\1 exchange"|' "$WORK/Dockerfile.itsh"
-grep -q '^ARG FEATURES=".* exchange"$' "$WORK/Dockerfile.itsh" || echo "PLANT FAILED: image features"
-expect "exchange crates compiled" 1 "crates not compiled by this build"
+expect "enterprise turned on through a dependency edge" 1 "crates/common: enterprise"
 fresh; snippet '#[cfg(feature = "jmap")]
 pub fn planted() {}' crates/calcard/src/lib.rs
 grep -q 'AGPL-3.0-only OR LicenseRef-SEL' "$WORK/crates/calcard/src/lib.rs" || echo "PLANT FAILED: calcard lib.rs is not dual-licensed"
