@@ -30,6 +30,11 @@ Files of a workspace crate this build never compiles, such as an optional
 dependency that only `enterprise` turns on, cannot reach the image and are
 skipped. `cargo tree` decides which crates are compiled, and the crates it
 leaves out must be exactly UNBUILT_CRATES.
+
+Build scripts and proc-macros run at build time and can read files that neither
+this check nor the dep-info scan in Dockerfile.itsh sees, so the compiled
+workspace crates that have one must be exactly BUILD_SCRIPT_CRATES and
+PROC_MACRO_CRATES.
 """
 
 from __future__ import annotations
@@ -53,6 +58,13 @@ FORBIDDEN_FEATURES = {"enterprise", "dev_mode"}
 ATTR_RE = re.compile(r"#\[cfg\((.*)\)\]")
 # Workspace members that -p stalwart does not compile with IMAGE_FEATURES.
 UNBUILT_CRATES = {"crates/scim", "crates/scim-proto"}
+# Compiled workspace crates with a build script, and what each one reads.
+BUILD_SCRIPT_CRATES = {
+    "crates/common",  # resources/locales/i18n.yml, declared
+    "crates/nlp",  # nothing; generates Unicode tables
+}
+# Compiled workspace crates that are proc-macros. event-macro reads only its input.
+PROC_MACRO_CRATES = {"crates/trc/event-macro"}
 
 # A package line of `cargo tree --format "{p} {f}"`: name, version, an optional
 # proc-macro marker, the `(/abs/path)` of a path dependency, then its features.
@@ -95,6 +107,9 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
     ).stdout)
     members = {pathlib.Path(p["manifest_path"]).parent.relative_to(root)
                for p in metadata["packages"]}
+    kinds = {pathlib.Path(p["manifest_path"]).parent.relative_to(root):
+             {kind for target in p["targets"] for kind in target["kind"]}
+             for p in metadata["packages"]}
     unbuilt = {str(m) for m in members - built}
     if unbuilt != UNBUILT_CRATES:
         sys.exit(f"crates not compiled by this build: {sorted(unbuilt)}, "
@@ -103,6 +118,13 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
                        for features in sets for feature in features & FORBIDDEN_FEATURES)
     if forbidden:
         sys.exit("features this build must not enable are on: " + ", ".join(forbidden))
+    for kind, pinned, name in (("custom-build", BUILD_SCRIPT_CRATES, "BUILD_SCRIPT_CRATES"),
+                               ("proc-macro", PROC_MACRO_CRATES, "PROC_MACRO_CRATES")):
+        found = {str(crate) for crate in built if kind in kinds.get(crate, ())}
+        if found != pinned:
+            sys.exit(f"compiled crates with a {kind} target differ from {name}: "
+                     f"not pinned {sorted(found - pinned)}, "
+                     f"no longer present {sorted(pinned - found)}")
     return crates
 
 
