@@ -114,6 +114,14 @@ sed -i -E 's|^common = \{ path = +"../common" \}|common = { path = "../common", 
 grep -q 'features = \["enterprise"\]' "$WORK/crates/smtp/Cargo.toml" || echo "PLANT FAILED: smtp dependency edge"
 expect "enterprise turned on through a dependency edge" 1 "enterprise"
 fresh
+sed -i -E 's|^common = \{ path = +"../common" \}|common = { path = "../common", features = ["exchange"] }|' "$WORK/crates/smtp/Cargo.toml"
+grep -q 'features = \["exchange"\]' "$WORK/crates/smtp/Cargo.toml" || echo "PLANT FAILED: smtp dependency edge"
+expect "exchange turned on through a dependency edge" 1 "crates/common: exchange"
+fresh
+sed -i -E 's|^(ARG FEATURES=".*)"$|\1 exchange"|' "$WORK/Dockerfile.itsh"
+grep -q '^ARG FEATURES=".* exchange"$' "$WORK/Dockerfile.itsh" || echo "PLANT FAILED: image features"
+expect "exchange crates compiled" 1 "crates not compiled by this build"
+fresh
 printf '\n// SPDX-SnippetBegin\n%s\n#[cfg(feature = "jmap")]\npub fn planted() {}\n// SPDX-SnippetEnd\n' "$SEL_HDR" >> "$WORK/crates/calcard/src/lib.rs"
 grep -q 'AGPL-3.0-only OR LicenseRef-SEL' "$WORK/crates/calcard/src/lib.rs" || echo "PLANT FAILED: calcard lib.rs is not dual-licensed"
 expect "snippet gated on calcard's own jmap feature" 1 "crates/calcard/src/lib.rs:"
