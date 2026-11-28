@@ -108,12 +108,10 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
         cwd=root, check=True, stdout=subprocess.PIPE, text=True,
     ).stdout)
-    members = {pathlib.Path(p["manifest_path"]).parent.relative_to(root)
-               for p in metadata["packages"]}
-    kinds = {pathlib.Path(p["manifest_path"]).parent.relative_to(root):
-             {kind for target in p["targets"] for kind in target["kind"]}
-             for p in metadata["packages"]}
-    unbuilt = {str(m) for m in members - built}
+    target_kinds = {pathlib.Path(p["manifest_path"]).parent.relative_to(root):
+                    {kind for target in p["targets"] for kind in target["kind"]}
+                    for p in metadata["packages"]}
+    unbuilt = {str(m) for m in target_kinds.keys() - built}
     if unbuilt != UNBUILT_CRATES:
         sys.exit(f"crates not compiled by this build: {sorted(unbuilt)}, "
                  f"expected {sorted(UNBUILT_CRATES)}")
@@ -123,7 +121,7 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
         sys.exit("features this build must not enable are on: " + ", ".join(forbidden))
     for kind, pinned, name in (("custom-build", BUILD_SCRIPT_CRATES, "BUILD_SCRIPT_CRATES"),
                                ("proc-macro", PROC_MACRO_CRATES, "PROC_MACRO_CRATES")):
-        found = {str(crate) for crate in built if kind in kinds.get(crate, ())}
+        found = {str(crate) for crate in built if kind in target_kinds.get(crate, ())}
         if found != pinned:
             sys.exit(f"compiled crates with a {kind} target differ from {name}: "
                      f"not pinned {sorted(found - pinned)}, "
