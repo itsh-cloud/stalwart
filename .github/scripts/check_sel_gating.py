@@ -32,9 +32,8 @@ skipped. `cargo tree` decides which crates are compiled, and the crates it
 leaves out must be exactly UNBUILT_CRATES.
 
 Build scripts and proc-macros run at build time and can read files that neither
-this check nor the dep-info scan in Dockerfile.itsh sees, so the compiled
-workspace crates that have one must be exactly BUILD_SCRIPT_CRATES and
-PROC_MACRO_CRATES.
+this check nor check_dep_info.sh sees, so the compiled workspace crates that
+have one must be exactly BUILD_SCRIPT_CRATES and PROC_MACRO_CRATES.
 """
 
 from __future__ import annotations

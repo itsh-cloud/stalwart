@@ -10,7 +10,7 @@ set -eu
 
 deps=${1:?usage: check_dep_info.sh <dep-info file>}
 
-# Any comment style, trailing whitespace and CRLF endings.
+# Bare or after *, # or //, with trailing whitespace or CRLF endings.
 SEL_ONLY='^[[:space:]]*(\*|#|//)?[[:space:]]*SPDX-License-Identifier:[[:space:]]*LicenseRef-SEL[[:space:]]*$'
 # Snippets inside dual-licensed files carry the SEL line too, so a file counts
 # as SEL-only only without the dual header, as in check_sel_gating.py.
