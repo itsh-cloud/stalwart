@@ -31,7 +31,7 @@ use registry::schema::enums::Permission;
 use smallvec::SmallVec;
 use smtp::{
     core::{Session, SessionData, State},
-    inbound::data::MessageOrigin,
+    inbound::{data::MessageOrigin, login_limit::SessionOrigin},
     queue::QueueId,
 };
 use smtp_proto::{MailFrom, RCPT_NOTIFY_FAILURE, RCPT_NOTIFY_SUCCESS, RcptTo};
@@ -467,6 +467,7 @@ impl SubmitTask {
             self.instance.clone(),
             SessionData::local(account, None, vec![], vec![], self.session_id),
         );
+        session.data.origin = SessionOrigin::Submission;
         let _ = session
             .handle_mail_from(MailFrom {
                 address: wire.mail_from.into(),
