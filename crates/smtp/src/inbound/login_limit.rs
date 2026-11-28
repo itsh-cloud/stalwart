@@ -12,7 +12,7 @@ use trc::SmtpEvent;
 pub enum SessionOrigin {
     /// A client connected over the network.
     Network,
-    /// A user's JMAP submission, run as a local session.
+    /// A user's JMAP or Exchange submission, run as a local session.
     Submission,
     /// A message the server sends on its own, such as an iMIP reply or an alarm.
     Internal,
