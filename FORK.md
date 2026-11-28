@@ -172,12 +172,12 @@ lists carries the SEL-only license line, bare or after `*`, `#` or `//`,
 without also carrying the dual-license header. The dep-info file holds what rustc read
 plus the inputs build scripts declare with `rerun-if-changed`, such as
 `resources/locales/i18n.yml`. It misses what a build script or proc-macro reads
-without declaring it, which pins cover instead: the SEL check fails unless the
-compiled workspace crates with a build script are exactly `BUILD_SCRIPT_CRATES`
-and the proc-macro crates exactly `PROC_MACRO_CRATES`, so a new one fails the
-build until what it reads has been reviewed and pinned. At 1.2.1 those are the
-build scripts of `common`, which reads `resources/locales/i18n.yml`, and of
-`nlp` and `fdb`, which read nothing, and the `trc/event-macro` proc-macro.
+without declaring it. For workspace crates, pins cover that: the SEL check
+fails unless their build scripts and local proc-macros are exactly
+`BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by sha256, so new or
+changed build-time code fails until it has been read. A third-party proc-macro
+that reads a file without declaring it, such as `include-flate`'s `flate!`
+through jieba-rs, is covered by neither check.
 `.dockerignore` lets `check_dep_info.sh` into the build context.
 
 The feature set is upstream's image's without `enterprise` and `exchange`:

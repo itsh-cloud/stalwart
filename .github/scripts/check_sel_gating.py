@@ -33,11 +33,13 @@ leaves out must be exactly UNBUILT_CRATES.
 
 Build scripts and proc-macros run at build time and can read files that neither
 this check nor check_dep_info.sh sees, so the compiled workspace crates that
-have one must be exactly BUILD_SCRIPT_CRATES and PROC_MACRO_CRATES.
+have one must be exactly BUILD_SCRIPT_CRATES and PROC_MACRO_CRATES, and their
+code must match the sha256 pinned there.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import re
@@ -59,14 +61,23 @@ ATTR_RE = re.compile(r"#\[cfg\((.*)\)\]")
 # Workspace members that -p stalwart does not compile with IMAGE_FEATURES.
 UNBUILT_CRATES = {"crates/exchange", "crates/exchange-proto",
                   "crates/scim", "crates/scim-proto"}
-# Compiled workspace crates with a build script, and what each one reads.
+# Compiled workspace crates with a build script, the sha256 of that script, and
+# what it reads.
 BUILD_SCRIPT_CRATES = {
-    "crates/common",  # resources/locales/i18n.yml, declared
-    "crates/fdb",  # nothing; sets a cfg from the target OS
-    "crates/nlp",  # nothing; generates Unicode tables
+    # resources/locales/i18n.yml, declared
+    "crates/common": "c97c82a1fce53fee911c83c50f71615087f0aaa69b328c541adcf0f5a095bf1a",
+    # nothing; sets a cfg from the target OS
+    "crates/fdb": "bc2bc62ee8da56397cf9095f3edb9107764622fea774c4c37135ff655b973c91",
+    # nothing; generates Unicode tables
+    "crates/nlp": "5a9af20ce49e824393dae9a8d83123106a11eb7de9e285aca442e1329541b92f",
 }
-# Compiled workspace crates that are proc-macros. event-macro reads only its input.
-PROC_MACRO_CRATES = {"crates/trc/event-macro"}
+# Compiled workspace crates that are proc-macros, with the sha256 of each of
+# their .rs files. event-macro reads only its input.
+PROC_MACRO_CRATES = {
+    "crates/trc/event-macro": {
+        "src/lib.rs": "5ccb280674d52ed12315f1f0dad4a8b6c8e2bcc436af175f44478909f260e611",
+    },
+}
 
 # A package line of `cargo tree --format "{p} {f}"`: name, version, an optional
 # proc-macro marker, the `(/abs/path)` of a path dependency, then its features.
@@ -121,11 +132,30 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
     for kind, pinned, name in (("custom-build", BUILD_SCRIPT_CRATES, "BUILD_SCRIPT_CRATES"),
                                ("proc-macro", PROC_MACRO_CRATES, "PROC_MACRO_CRATES")):
         found = {str(crate) for crate in built if kind in target_kinds.get(crate, ())}
-        if found != pinned:
+        if found != pinned.keys():
             sys.exit(f"compiled crates with a {kind} target differ from {name}: "
-                     f"not pinned {sorted(found - pinned)}, "
-                     f"no longer present {sorted(pinned - found)}")
+                     f"not pinned {sorted(found - pinned.keys())}, "
+                     f"no longer present {sorted(pinned.keys() - found)}")
+    scripts = {pathlib.Path(p["manifest_path"]).parent.relative_to(root):
+               pathlib.Path(target["src_path"]).relative_to(root)
+               for p in metadata["packages"] for target in p["targets"]
+               if "custom-build" in target["kind"]}
+    # Every pinned file, and any .rs file a pinned proc-macro has gained.
+    pins = {scripts[pathlib.Path(crate)]: sha for crate, sha in BUILD_SCRIPT_CRATES.items()}
+    for crate, files in PROC_MACRO_CRATES.items():
+        pins |= {f.relative_to(root): None for f in (root / crate).rglob("*.rs")}
+        pins |= {pathlib.Path(crate, f): sha for f, sha in files.items()}
+    changed = [f"{path} (sha256 {digest(root / path)})"
+               for path, pin in sorted(pins.items()) if digest(root / path) != pin]
+    if changed:
+        sys.exit("build-time code differs from its pinned sha256; read it, then "
+                 "update the pin: " + ", ".join(changed))
     return crates
+
+
+def digest(path: pathlib.Path) -> str | None:
+    """sha256 of a file, None if it does not exist."""
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
 def declaring_files(path: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
