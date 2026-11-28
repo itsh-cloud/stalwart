@@ -53,14 +53,12 @@ DUAL = "AGPL-3.0-only OR LicenseRef-SEL"
 IMAGE_FEATURES = set(re.search(
     r'^ARG FEATURES="([^"]+)"', pathlib.Path("Dockerfile.itsh").read_text(), re.M,
 ).group(1).split())
-# Features that must stay off in every compiled crate. Exchange is left out of
-# the image; its crates are in UNBUILT_CRATES.
-FORBIDDEN_FEATURES = {"enterprise", "dev_mode", "exchange"}
+# Features that must stay off in every compiled crate.
+FORBIDDEN_FEATURES = {"enterprise", "dev_mode"}
 
 ATTR_RE = re.compile(r"#\[cfg\((.*)\)\]")
 # Workspace members that -p stalwart does not compile with IMAGE_FEATURES.
-UNBUILT_CRATES = {"crates/exchange", "crates/exchange-proto",
-                  "crates/scim", "crates/scim-proto"}
+UNBUILT_CRATES = {"crates/scim", "crates/scim-proto"}
 # Compiled workspace crates with a build script, the sha256 of that script, and
 # what it reads.
 BUILD_SCRIPT_CRATES = {
