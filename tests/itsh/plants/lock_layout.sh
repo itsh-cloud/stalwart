@@ -19,11 +19,7 @@ instructions=$(awk '
 cooks=$(printf '%s\n' "$instructions" | grep -cF -- "$COOK")
 # The cook must follow the check's last message.
 layout=$(printf '%s\n' "$instructions" | awk -v cook="$COOK" '
-  index($0, "lock check:") {
-    s = $0; last = 0
-    while ((i = index(s, "lock check:")) > 0) { last += i; s = substr(s, i + 1) }
-    print ($1 == "RUN" && index($0, cook) > last) ? "ok" : "apart"
-  }')
+  match($0, /.*lock check:/) { print ($1 == "RUN" && index($0, cook) > RLENGTH) ? "ok" : "apart" }')
 
 if [ "$cooks" = 1 ] && [ "$layout" = ok ]; then
   echo "ok    lock check and dependency build share one RUN"

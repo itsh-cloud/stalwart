@@ -3,7 +3,7 @@
 # tree, plants code, runs the check and compares its exit status and output.
 # Needs cargo and python3; the check runs `cargo tree` in every copy.
 set -u
-SRC=$(cd "$(dirname "$0")/../../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 SCRATCH=$(mktemp -d)
 trap 'rm -rf "$SCRATCH"' EXIT
 WORK=$SCRATCH/tree
@@ -18,11 +18,11 @@ DUAL_FILE=crates/common/src/auth/mod.rs
 fresh() {
   rm -rf "$WORK"
   mkdir -p "$WORK"
-  (cd "$SRC" && tar --exclude=./.git --exclude=./target -cf - .) | (cd "$WORK" && tar -xf -)
+  (cd "$ROOT" && tar --exclude=./.git --exclude=./target -cf - .) | (cd "$WORK" && tar -xf -)
 }
 
-snippet() { # $1: body lines, appended to a dual-licensed compiled file
-  printf '\n// SPDX-SnippetBegin\n%s\n%s\n// SPDX-SnippetEnd\n' "$SEL_HDR" "$1" >> "$WORK/$DUAL_FILE"
+snippet() { # $1: body lines, $2: file to append to, by default a dual-licensed compiled one
+  printf '\n// SPDX-SnippetBegin\n%s\n%s\n// SPDX-SnippetEnd\n' "$SEL_HDR" "$1" >> "$WORK/${2:-$DUAL_FILE}"
 }
 
 sel_file() { # $1: attribute line(s) above `mod planted;` in common/src/lib.rs, "" for none
@@ -121,8 +121,8 @@ fresh
 sed -i -E 's|^(ARG FEATURES=".*)"$|\1 exchange"|' "$WORK/Dockerfile.itsh"
 grep -q '^ARG FEATURES=".* exchange"$' "$WORK/Dockerfile.itsh" || echo "PLANT FAILED: image features"
 expect "exchange crates compiled" 1 "crates not compiled by this build"
-fresh
-printf '\n// SPDX-SnippetBegin\n%s\n#[cfg(feature = "jmap")]\npub fn planted() {}\n// SPDX-SnippetEnd\n' "$SEL_HDR" >> "$WORK/crates/calcard/src/lib.rs"
+fresh; snippet '#[cfg(feature = "jmap")]
+pub fn planted() {}' crates/calcard/src/lib.rs
 grep -q 'AGPL-3.0-only OR LicenseRef-SEL' "$WORK/crates/calcard/src/lib.rs" || echo "PLANT FAILED: calcard lib.rs is not dual-licensed"
 expect "snippet gated on calcard's own jmap feature" 1 "crates/calcard/src/lib.rs:"
 
@@ -160,12 +160,7 @@ cat > "$SCRATCH/bin/cargo" <<EOF
 if [ "\$1" = tree ]; then "$REAL_CARGO" "\$@" | grep -v '/crates/smtp)'; else exec "$REAL_CARGO" "\$@"; fi
 EOF
 chmod +x "$SCRATCH/bin/cargo"
-out=$(cd "$WORK" && PATH=$SCRATCH/bin:$PATH python3 .github/scripts/check_sel_gating.py 2>&1); rc=$?
-if [ $rc -ne 0 ] && grep -q "crates/smtp" <<<"$out"; then
-  echo "ok    truncated cargo tree (exit $rc)"
-else
-  echo "FAIL  truncated cargo tree (exit $rc)"; fails=$((fails + 1))
-fi
+PATH=$SCRATCH/bin:$PATH expect "truncated cargo tree" 1 "crates/smtp"
 
 # --- build-time code the pins do not list
 fresh; printf 'fn main() {}\n' > "$WORK/crates/utils/build.rs"
