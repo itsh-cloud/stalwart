@@ -61,8 +61,16 @@ wrong way. Run them from the repository root after every rebase.
 |--------|--------|-------|
 | `sel_gating.sh` | `.github/scripts/check_sel_gating.py` | cargo, python3 |
 | `dep_info.sh` | `.github/scripts/check_dep_info.sh` | sh |
+| `lock_layout.sh` | the lock check and the dependency build share one `RUN` in `Dockerfile.itsh` | sh |
+| `lock_trip.sh` | the lock check stops a build whose locked dependencies differ | docker |
 
 ```sh
 tests/itsh/plants/sel_gating.sh
 tests/itsh/plants/dep_info.sh
+tests/itsh/plants/lock_layout.sh
+tests/itsh/plants/lock_trip.sh
 ```
+
+`lock_trip.sh` builds the image's builder stage up to the dependency build, so
+it takes a few minutes. `DOCKER` names another docker command if needed. The
+passing case is the image build itself.
