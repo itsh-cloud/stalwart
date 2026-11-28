@@ -4,11 +4,11 @@ This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlab
 and carries one behavioural patch plus build changes. Everything else is
 upstream.
 
-Base: **v1.1.1**. Branch: **`itsh/v1.1.1`**.
+Base: **v1.2.1**. Branch: **`itsh/v1.2.1`**.
 
-Previous bases: v0.16.27 on `itsh/v0.16.27`, v0.16.26 on `itsh/v0.16.26`,
-v0.16.25 on `itsh/v0.16.25`, v0.16.19 on `itsh/v0.16.19` and v0.15.5 on
-`itsh/v0.15.5`, kept for the rollback images.
+Previous bases: v1.1.1 on `itsh/v1.1.1`, v0.16.27 on `itsh/v0.16.27`, v0.16.26
+on `itsh/v0.16.26`, v0.16.25 on `itsh/v0.16.25`, v0.16.19 on `itsh/v0.16.19` and
+v0.15.5 on `itsh/v0.15.5`, kept for the rollback images.
 
 1.0.0 changed the database layout, so a 0.16 store does not open on this build.
 Upstream's `stalwart-migrate` copies a 0.16.27 store into a new one. Use its
@@ -97,7 +97,7 @@ unauthenticated ban, the authenticated refusal without a ban, the refusal of a
 reconnecting login, an unaffected second login on the same IP, an allowlisted
 IP whose failures do not count afterwards, an account signing in by its alias
 and in upper case, and failed JMAP submissions refusing the login over JMAP and
-SMTP. It fails on stock 1.1.1, where the first authenticated login over the
+SMTP. It fails on stock 1.2.1, where the first authenticated login over the
 rate gets the shared IP banned.
 
 ## Patches upstream absorbed
@@ -108,34 +108,34 @@ These were carried on 0.16 and are not on this branch.
 Message-IDs sharing a domain all matched each other, and draft clients that
 relocate a draft by Message-ID found every revision. 1.x indexes headers
 differently and intersects the tokens (`crates/store/src/search/query.rs:613` at
-1.1.1). `tests/itsh/header_search.py` passes on stock 1.1.1.
+1.2.1). `tests/itsh/header_search.py` passes on stock 1.2.1.
 
 Header search is still opt-in. `Search.indexEmailFields` must include `headers`,
 or no header terms are written and every `HEADER` search returns nothing.
 
 **S3 transport retries.** Upstream retries transport errors, such as timeouts,
-up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82`), for writes as well
-as reads.
+up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82` at 1.2.1), for
+writes as well as reads.
 
 **OAuth sign-in with app passwords and API keys.** Upstream refuses both at
 interactive sign-in and at device-code approval since 1.0.2
-(`crates/http/src/auth/oauth/auth.rs:720` at 1.1.1, the same
+(`crates/http/src/auth/oauth/auth.rs:729` at 1.2.1, the same
 `is_secondary_credential` check the 0.16 patch added).
-`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.1.1 for both. An API
+`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.2.1 for both. An API
 key is a bearer credential that the password sign-in never accepts, so its
 refusal there does not reach that check.
 
 ## Licensing and the build
 
 The tree is dual licensed. Most files are `AGPL-3.0-only OR LicenseRef-SEL`, and
-a small set is `LicenseRef-SEL` only. At v1.1.1 there are 66 such files under
+a small set is `LicenseRef-SEL` only. At v1.2.1 there are 66 such files under
 `crates/`. 33 sit behind a cargo feature this build does not enable, all of
 them behind `enterprise`. The other 33 are the `scim` and `scim-proto` crates,
 which upstream depends on unconditionally. Every use of `scim` is behind
 `enterprise`, so this fork makes it an optional dependency of `http` and `main`
 that only `enterprise` turns on, and neither crate is compiled here.
 
-Dual-licensed files in the compiled crates also hold 2067 SEL-only snippets
+Dual-licensed files in the compiled crates also hold 2104 SEL-only snippets
 between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. All but two are already
 excluded from this build: `DOMAIN_FLAG_SCIM_PROVISIONING` and
 `DomainCache::allows_scim_provisioning` in `crates/common/src/auth/mod.rs`.
@@ -149,14 +149,14 @@ image build and fails if upstream ever adds an SEL-licensed file or snippet that
 is reachable in this build.
 
 The check asks `cargo tree` which workspace crates this build compiles and with
-which features, fails unless the ones left out are exactly `scim` and
-`scim-proto`, and skips their files. It fails outright if `enterprise` or
-`dev_mode` is on in any compiled crate, which a dependency edge can do without
-touching `Dockerfile.itsh`. It then follows each SEL-only file's parent module
-chain, inferred from the directory layout, and accepts a gate only when its
-`cfg` is false for the features of the crate that holds the file, since
-features are per crate. A snippet needs
-such a gate on every item or statement at its own indentation, either above it
+which features, fails unless the ones left out are exactly `exchange`,
+`exchange-proto`, `scim` and `scim-proto`, and skips their files. It fails
+outright if `enterprise`, `dev_mode` or `exchange` is on in any compiled crate,
+which a dependency edge can do without touching `Dockerfile.itsh`. It then
+follows each SEL-only file's parent module chain, inferred from the directory
+layout, and accepts a gate only when its `cfg` is false for the features of the
+crate that holds the file, since features are per crate. A snippet needs such a
+gate on every item or statement at its own indentation, either above it
 or leading its line, and a gate may span lines; a snippet that opens by
 continuing a statement from outside it counts as ungated. Gating on a feature
 the crate has on excludes nothing. A line naming `SPDX-SnippetBegin` or
@@ -175,11 +175,16 @@ read plus the inputs build scripts declare with `rerun-if-changed`, such as
 reads without declaring it. That is covered by pins instead: the SEL check fails
 unless the compiled workspace crates with a build script are exactly
 `BUILD_SCRIPT_CRATES` and the proc-macro crates exactly `PROC_MACRO_CRATES`, so
-a new one fails the build until it has been read and pinned. `.dockerignore`
-lets `check_dep_info.sh` into the build context.
+a new one fails the build until it has been read and pinned. At 1.2.1 those are
+the build scripts of `common`, which reads `resources/locales/i18n.yml`, and of
+`nlp` and `fdb`, which read nothing, and the `trc/event-macro` proc-macro.
+`.dockerignore` lets `check_dep_info.sh` into the build context.
 
-The feature set is otherwise identical to upstream's image:
-`sqlite postgres mysql rocks s3 redis keep azure nats`. The runtime stage
+The feature set is upstream's image's without `exchange`:
+`sqlite postgres mysql rocks foundationdb s3 redis keep azure nats`. Upstream
+turned `exchange` on in 1.2.0. It adds Exchange protocols (EWS, Autodiscover,
+ActiveSync, MAPI over HTTP), a new surface this deployment does not offer, so
+it stays off until there is a reason to revisit that. The runtime stage
 mirrors the musl stage of upstream's `Dockerfile.build`, so the image is a
 drop-in for `stalwartlabs/stalwart:<version>-alpine`: it runs as the
 `stalwart` user (2000), reads `/etc/stalwart/config.json`, keeps its data in
@@ -189,17 +194,20 @@ deployments and the migration are written against upstream's image. The gated
 features are inert without a licence key in any case.
 
 Upstream's `Dockerfile` and `Dockerfile.build` are left untouched so they do not
-conflict on rebase. `Dockerfile.itsh` drops the sccache and FoundationDB
-machinery from `Dockerfile.build`, neither of which is used here. Its toolchain
-follows `Dockerfile.build` at v1.1.1 with every version pinned: the Rust image
-upstream leaves at `rust:slim-trixie` is pinned to the release that tag pointed
-to when 1.1.1 shipped, Zig is checked against the digests published for it,
-and cargo-chef and cargo-zigbuild are installed from crates.io with `--locked`.
+conflict on rebase. `Dockerfile.itsh` drops the sccache machinery from
+`Dockerfile.build`, which is not used here. Upstream dropped its own
+FoundationDB machinery, a downloaded C client and a separate binary, in 1.2.0:
+`foundationdb` now builds the native client in `crates/fdb` into the one
+binary. The toolchain follows `Dockerfile.build` at v1.2.1 with every version
+pinned: the Rust image upstream leaves at `rust:slim-trixie` is pinned to the
+release that tag pointed to when 1.2.1 shipped, Zig is checked against the
+digests published for it, and cargo-chef and cargo-zigbuild are installed from
+crates.io with `--locked`.
 Upstream builds cargo-zigbuild from a git commit, which release 0.24.1 contains.
 Both base images are pinned by digest as well as tag, the server build runs
 with `--locked`, and `itsh-image.yml` pins every action to a commit SHA. The
 dependency build (`cargo chef cook`) cannot: cargo-chef masks local crate
-versions to 0.0.1 but leaves the lock's `http 1.1.1` reference to the local
+versions to 0.0.1 but leaves the lock's `http 1.2.1` reference to the local
 `http` crate, so `--locked` always refuses it. Before cook runs any build
 script, the build resolves and fetches its skeleton and fails unless every
 third-party package's name, version, source and checksum matches
@@ -229,13 +237,13 @@ its `README.md` shows how to run both.
 
 ## Versioning
 
-Tags are `v<upstream-version>-itsh.<n>`, for example `v1.1.1-itsh.1`. The
+Tags are `v<upstream-version>-itsh.<n>`, for example `v1.2.1-itsh.1`. The
 counter restarts at 1 for each new upstream base. Pushing such a tag builds and
 publishes `ghcr.io/itsh-cloud/stalwart:<upstream-version>-itsh.<n>`, along with
 a `sha-<commit>` tag.
 
-`1.1.1-itsh.1` is a valid semantic version whose prerelease segment sorts our
-builds correctly among themselves. It sorts below a bare `1.1.1`, which is
+`1.2.1-itsh.1` is a valid semantic version whose prerelease segment sorts our
+builds correctly among themselves. It sorts below a bare `1.2.1`, which is
 harmless because this image repository only ever holds builds from this fork.
 
 ## Rebasing onto a new upstream release
@@ -268,9 +276,15 @@ the JMAP submission session in `crates/jmap/src/submission/set.rs`, adds
 prefix to the rate limiter reset in
 `crates/services/src/task_manager/tasks/maintenance.rs`. After rebasing, check
 that `rcpt_error` is still the only caller of `is_rcpt_fail2banned`, that every
-caller of `SessionData::local` other than the JMAP submission sends on the
-server's own behalf, that upstream has not taken prefix 200, and that the reset
-still lists every `KV_RATE_LIMIT_*` prefix it should. For each new locked SHA of
+`SessionData::local` session that runs `handle_rcpt_to` on a user's behalf is
+marked as a submission, that upstream has not taken prefix 200, and that the
+reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.2.1 the JMAP
+submission is the only such session. `MdnSender`
+(`crates/smtp/src/reporting/mdn.rs`) sends a user's read receipts but queues
+without the RCPT stage, so no failure counts for it; the alarm and iMIP
+sessions in `crates/services` send on the server's own behalf. Exchange's
+submission (`crates/exchange/src/submit.rs`) runs the RCPT stage for a user
+but is not compiled here; enabling `exchange` means marking it too. For each new locked SHA of
 the two git dependencies, push a branch to its mirror.
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into
