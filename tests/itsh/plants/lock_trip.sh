@@ -10,9 +10,9 @@ set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 DOCKER=${DOCKER:-docker}
 cd "$ROOT" || exit 1
-# Inside the build context, so that a remote daemon receives it too.
-trip=$(mktemp Dockerfile.trip.XXXXXX)
-trap 'rm -f "$trip"' EXIT
+SCRATCH=$(mktemp -d)
+trap 'rm -rf "$SCRATCH"' EXIT
+trip=$SCRATCH/Dockerfile
 
 # Insert the edit after the lock is copied in, and stop after the RUN that
 # holds the check, so that a check that lets the edit through ends the build
