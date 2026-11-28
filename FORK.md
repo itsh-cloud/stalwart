@@ -284,8 +284,8 @@ submission is the only such session. `MdnSender`
 without the RCPT stage, so no failure counts for it; the alarm and iMIP
 sessions in `crates/services` send on the server's own behalf. Exchange's
 submission (`crates/exchange/src/submit.rs`) runs the RCPT stage for a user
-but is not compiled here; enabling `exchange` means marking it too. For each new locked SHA of
-the two git dependencies, push a branch to its mirror.
+but is not compiled here; enabling `exchange` means marking it too. For each
+new locked SHA of the two git dependencies, push a branch to its mirror.
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into
 `Dockerfile.itsh` and keep them pinned: a fixed Rust image tag, Zig digests from
