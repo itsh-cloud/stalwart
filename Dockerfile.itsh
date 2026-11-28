@@ -65,7 +65,8 @@ RUN rustup set profile minimal && rustup target add ${TARGET}
 COPY --from=planner /app/recipe.json recipe.json
 # cook cannot take --locked (cargo-chef keeps the lock's "http <version>" entry
 # for the local http crate), so before any build script runs, check that its
-# skeleton resolves exactly the third-party packages Cargo.lock pins.
+# skeleton resolves exactly the third-party packages Cargo.lock pins. The check
+# and the cook share one RUN so that no layer cache can keep the cook without it.
 COPY Cargo.lock /tmp/real.lock
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
@@ -84,9 +85,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
         diff /tmp/locked.pins /tmp/resolved.pins >&2; \
         exit 1; \
     fi; \
-    echo "lock check: $(wc -l < /tmp/locked.pins) third-party packages match Cargo.lock"
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
+    echo "lock check: $(wc -l < /tmp/locked.pins) third-party packages match Cargo.lock"; \
     cargo chef cook --recipe-path recipe.json --zigbuild --release --target ${TARGET} \
       -p stalwart --no-default-features --features "${FEATURES}"
 COPY . .

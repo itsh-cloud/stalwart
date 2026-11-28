@@ -204,6 +204,8 @@ versions to 0.0.1 but leaves the lock's `http 1.1.1` reference to the local
 script, the build resolves and fetches its skeleton and fails unless every
 third-party package's name, version, source and checksum matches
 `Cargo.lock`, so cook's graph differs from the lock only in the local crates.
+The check and the cook share one `RUN`, so the layer cache cannot keep a cooked
+layer whose check did not run.
 
 The two git dependencies in `[patch.crates-io]`, hickory-dns and rust-rocksdb,
 are mirrored at the locked SHAs in `itsh-cloud/hickory-dns` and
