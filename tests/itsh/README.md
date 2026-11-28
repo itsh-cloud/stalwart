@@ -9,11 +9,13 @@ library only. Each prints one line per check and exits non-zero if any fails.
 |--------|--------|
 | `exchange.py` | Exchange is off by default; when on, its address book follows `allowDirectoryQueries` and its submissions count against the login |
 | `header_search.py` | `SEARCH HEADER Message-ID` matches the whole value, not any one token |
+| `mdn_hooks.py` | read receipts sent with `MDN/send` run the DATA-stage MTA hooks |
 | `oauth_scoped_credentials.py` | an app password or API key cannot authorize an OAuth client |
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
 
 `rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
-recipient stage settings, `exchange.py` also turns Exchange on, and every
+recipient stage settings, `exchange.py` also turns Exchange on,
+`mdn_hooks.py` registers an MTA hook for the duration of its run, and every
 script creates accounts. Use a scratch server only.
 
 ## Start a server
