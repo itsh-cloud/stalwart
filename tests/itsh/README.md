@@ -49,3 +49,18 @@ above and the server's default listeners. A script ends with `PASS` when every
 check holds.
 
 Remove the container and the `etc` and `data` directories afterwards.
+
+## Check plants
+
+`plants/` holds planted cases for the checks that guard the image build. Each
+script plants what its check must catch, next to clean cases it must let
+through, prints one line per case and exits non-zero if any case goes the
+wrong way. Run them from the repository root after every rebase.
+
+| Script | Checks | Needs |
+|--------|--------|-------|
+| `sel_gating.sh` | `.github/scripts/check_sel_gating.py` | cargo, python3 |
+
+```sh
+tests/itsh/plants/sel_gating.sh
+```
