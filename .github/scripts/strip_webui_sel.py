@@ -7,7 +7,9 @@ inside it names LicenseRef-SEL without the dual license. The pins file lists
 each file holding such snippets with how many it holds; any other file or
 count fails, so a new base is reviewed before its snippets go. So does a
 snippet that does not end, begins inside another or ends on its own first
-line, which this line-wise removal cannot handle.
+line, which this line-wise removal cannot handle, and a file holding a snippet
+marker that is not valid UTF-8. Every other byte of a rewritten file, line
+endings included, is kept.
 
 usage: strip_webui_sel.py <webui tree> <pins file>
 """
@@ -59,27 +61,34 @@ def main() -> int:
             path, count = line.split()
             pins[path] = int(count)
 
-    stripped: dict[str, tuple[pathlib.Path, list[str], int]] = {}
+    found: dict[str, int] = {}
+    rewrites: list[tuple[pathlib.Path, list[str]]] = []
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         if not path.is_file() or relative.parts[0] in SKIPPED_DIRS:
             continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if BEGIN not in text:
+        if BEGIN.encode() not in path.read_bytes():
             continue
+        try:
+            with path.open(encoding="utf-8", newline="") as file:
+                text = file.read()
+        except UnicodeDecodeError as err:
+            sys.exit(f"{relative}: not valid UTF-8: {err}")
         kept, removed = strip(text.splitlines(keepends=True), str(relative))
         if removed:
-            stripped[str(relative)] = (path, kept, removed)
+            found[str(relative)] = removed
+            rewrites.append((path, kept))
 
-    found = {name: removed for name, (_, _, removed) in stripped.items()}
     if found != pins:
         print(f"SEL-only snippets differ from {pins_file}:")
         for name in sorted(found.keys() | pins.keys()):
-            if found.get(name, 0) != pins.get(name, 0):
-                print(f"  {name}: found {found.get(name, 0)}, pinned {pins.get(name, 0)}")
+            have, pinned = found.get(name, 0), pins.get(name, 0)
+            if have != pinned:
+                print(f"  {name}: found {have}, pinned {pinned}")
         return 1
-    for path, kept, _ in stripped.values():
-        path.write_text("".join(kept), encoding="utf-8")
+    for path, kept in rewrites:
+        with path.open("w", encoding="utf-8", newline="") as file:
+            file.write("".join(kept))
     print(f"removed {sum(found.values())} SEL-only snippets from {len(found)} files")
     return 0
 
