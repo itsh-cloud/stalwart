@@ -1,0 +1,7 @@
+# Files of stalwartlabs/webui holding snippets licensed under LicenseRef-SEL
+# only, with how many each holds at WEBUI_COMMIT. Dockerfile.itsh removes
+# them with strip_webui_sel.py and fails on any other file or count.
+src/components/layout/navTree.ts 1
+src/extensions/pages.ts 2
+src/pages/AdminPanel.tsx 1
+src/types/schema.ts 3
