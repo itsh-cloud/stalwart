@@ -129,8 +129,9 @@ and a change of sender replaces the receipt's null return path.
 
 Milters and the spam filter still do not run for read receipts, as upstream.
 A hook sees the account's address as the sender, while the receipt is queued
-with a null return path. `MDN/send` reports a rejected receipt as not queued,
-without the hook's reply text.
+with a null return path, and sees the recipients before aliases and mailing
+lists are resolved, which the SMTP path does at RCPT. `MDN/send` reports a
+rejected receipt as not queued, without the hook's reply text.
 
 ### Accepting the change
 
@@ -138,7 +139,9 @@ without the hook's reply text.
 `MDN/send`. An accepting hook must see the receipt with the sending account's
 login and the receipt's recipient, and the receipt must be delivered. A
 rejecting hook must stop the receipt, and `MDN/send` must report it in
-`notSent`. It fails on stock 1.2.1, where the hook sees no receipt.
+`notSent`. A discard, an added header and a change of sender must apply, the
+last to its own receipt only. It fails on stock 1.2.1, where the hook sees no
+receipt.
 
 ## Exchange
 
@@ -154,15 +157,15 @@ When it is on, the Exchange address book (NSPI, the offline address book, EWS
 `DirectoryScan::open` (`crates/exchange/src/mapi/nspi/scan.rs`), which `Book`
 wraps, and lookups of one address through `visible_ref` and `visible_key`. With
 the flag off, an account finds only itself, its groups and the accounts shared
-with it, unless it holds `sysAccountQuery`. The scan's tenant filter is
-`enterprise` code, so this build has no tenant scope there: with the flag on,
-every account finds every other.
+with it, unless it holds `sysAccountQuery`; with it on, every account finds
+every other (see "Tenant scope" below). EWS `GetUserAvailability` answers
+`ErrorMailRecipientNotFound` for an unknown address, so it shows whether an
+address exists whatever the flag, as SMTP `RCPT TO` does.
 
-Free/busy does not follow that flag. EWS `GetUserAvailability` resolves any
-address and grants by `shareFreeBusy` in the calendar settings (on by
-default), the same rule as CalDAV scheduling, and the tenant check behind it is
-`enterprise` code as well. A multi-tenant deployment needs both
-`allowDirectoryQueries` and `shareFreeBusy` off.
+Exchange requests check the login and its OAuth scopes, and sending checks
+`emailSend`. There is no Exchange permission like the per-command IMAP or
+per-method JMAP ones, so a login those permissions restrict still reaches its
+data over EWS, ActiveSync and MAPI.
 
 Exchange submissions count against the login, and Exchange read receipts run
 the DATA-stage hooks, both as described above. Read receipts queue without the
@@ -172,6 +175,16 @@ RCPT stage, so no recipient failure counts for them.
 and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and
 `FindPeople` find another account only with `allowDirectoryQueries` on. Both
 checks hold on stock 1.2.1.
+
+## Tenant scope
+
+The same-tenant checks are `enterprise` code, so this build has none. Since
+1.2.0, while `shareFreeBusy` in the calendar settings is on, the default, any
+account reads any other account's free/busy through JMAP
+`Principal/getAvailability`, CalDAV scheduling and, with Exchange on, EWS
+`GetUserAvailability`. `allowDirectoryQueries` in the sharing settings opens
+JMAP and DAV principal lookups to every account and is the only gate on the
+Exchange address book. A multi-tenant deployment turns both off.
 
 ## Patches upstream absorbed
 
