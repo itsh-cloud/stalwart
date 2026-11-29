@@ -49,6 +49,9 @@ const APP_MANIFEST: &str = "stalwart-app.json";
 const MAX_APP_MANIFEST_SIZE: u64 = 4 * 1024;
 // Vite's build metadata, not part of the application.
 const VITE_DIR: &str = ".vite";
+// The only tree an application is served from in place. The image ships the
+// WebUI below it, owned by root.
+const APP_DIRECTORY_BASE: &str = "/opt/stalwart";
 
 #[derive(Deserialize)]
 struct AppManifest<'x> {
@@ -561,7 +564,7 @@ impl WebApplicationManager {
 
     /// The directory a `file://` resource URL names, if it names one.
     async fn directory(&self) -> Option<PathBuf> {
-        let root = file_url_path(&self.url)?;
+        let root = app_directory(&self.url, Path::new(APP_DIRECTORY_BASE))?;
         tokio::fs::metadata(&root)
             .await
             .is_ok_and(|metadata| metadata.is_dir())
@@ -798,16 +801,39 @@ fn check_manifest(contents: &[u8], url: &str) -> trc::Result<()> {
     }
 }
 
-/// The path of a `file://` URL, without the trailing slash that would make lstat
-/// follow a symlinked root.
-fn file_url_path(url: &str) -> Option<PathBuf> {
-    url.strip_prefix("file://")
-        .map(|path| Path::new(path).components().collect())
+/// The path of a `file://` URL below base made of plain components only, since
+/// `Path::starts_with` takes `base/../..` to lie below base. It has no trailing
+/// slash, which would make lstat follow a symlinked root.
+fn app_directory(url: &str, base: &Path) -> Option<PathBuf> {
+    let path = Path::new(url.strip_prefix("file://")?);
+    path.components()
+        .all(|component| matches!(component, Component::RootDir | Component::Normal(_)))
+        .then(|| path.components().collect::<PathBuf>())
+        .filter(|root| root.starts_with(base))
 }
 
-/// Walks an application directory into what an unpacked bundle holds, refusing
-/// symbolic links, special files and any name that is not one plain path
-/// component, so that every file served lies inside root.
+/// Refuses anything but a directory or a regular file, a file with another hard
+/// link, which may lie outside root, and anything group- or world-writable.
+fn check_entry(metadata: &std::fs::Metadata) -> Result<(), &'static str> {
+    if !metadata.is_dir() && !metadata.is_file() {
+        return Err("Application directory holds a symbolic link or special file");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.is_file() && metadata.nlink() > 1 {
+            return Err("Application directory holds a file with more than one hard link");
+        }
+        if metadata.mode() & 0o022 != 0 {
+            return Err("Application directory holds a group- or world-writable entry");
+        }
+    }
+    Ok(())
+}
+
+/// Walks an application directory into what an unpacked bundle holds, after
+/// checking its manifest. Every entry must pass `check_entry` and be named by
+/// one plain path component, so that every file served lies inside root.
 fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<DirectoryBundle> {
     let error = |path: &str| {
         trc::ResourceEvent::Error
@@ -815,15 +841,31 @@ fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<
             .ctx(Key::Url, url.to_string())
             .ctx(Key::Path, CompactString::from(path))
     };
-    if !std::fs::symlink_metadata(root)
-        .map_err(unpack_error)?
-        .is_dir()
-    {
+    let metadata = std::fs::symlink_metadata(root).map_err(unpack_error)?;
+    if !metadata.is_dir() {
         return Err(error("").details("Application directory is a symbolic link"));
     }
+    check_entry(&metadata).map_err(|details| error("").details(details))?;
+
+    let manifest_path = root.join(APP_MANIFEST);
+    let metadata = match std::fs::symlink_metadata(&manifest_path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Err(error("").details("Application bundle does not contain a manifest"));
+        }
+        Err(err) => return Err(unpack_error(err)),
+    };
+    check_entry(&metadata).map_err(|details| error(APP_MANIFEST).details(details))?;
+    let mut manifest = Vec::new();
+    std::fs::File::open(&manifest_path)
+        .and_then(|file| {
+            file.take(MAX_APP_MANIFEST_SIZE + 1)
+                .read_to_end(&mut manifest)
+        })
+        .map_err(unpack_error)?;
+    check_manifest(&manifest, url)?;
 
     let mut bundle = DirectoryBundle::default();
-    let mut manifest = None;
     let mut client_document = None;
     let mut pending = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = pending.pop() {
@@ -843,24 +885,15 @@ fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<
             };
             let path = entry.path();
             // Does not follow symbolic links.
-            let file_type = entry.file_type().map_err(unpack_error)?;
+            let metadata = entry.metadata().map_err(unpack_error)?;
+            check_entry(&metadata).map_err(|details| error(&relative).details(details))?;
 
-            if file_type.is_dir() {
+            if metadata.is_dir() {
                 if relative != VITE_DIR {
                     pending.push((path, relative));
                 }
-            } else if !file_type.is_file() {
-                return Err(error(&relative)
-                    .details("Application directory holds a symbolic link or special file"));
             } else if relative == APP_MANIFEST {
-                let mut contents = Vec::new();
-                std::fs::File::open(&path)
-                    .and_then(|file| {
-                        file.take(MAX_APP_MANIFEST_SIZE + 1)
-                            .read_to_end(&mut contents)
-                    })
-                    .map_err(unpack_error)?;
-                manifest = Some(contents);
+                // Checked above, and not served.
             } else if relative == APP_CLIENT_DOCUMENT {
                 client_document = Some(std::fs::read(&path).map_err(unpack_error)?);
             } else {
@@ -873,9 +906,6 @@ fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<
         }
     }
 
-    let manifest = manifest
-        .ok_or_else(|| error("").details("Application bundle does not contain a manifest"))?;
-    check_manifest(&manifest, url)?;
     bundle.oauth_client = client_document
         .map(|document| {
             AppClientTemplate::parse(&document, max_prefix_len, |path| {
@@ -1058,8 +1088,20 @@ mod directory_tests {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            std::fs::create_dir_all(path.join("app")).unwrap();
-            Scratch(path)
+            let scratch = Scratch(path);
+            scratch.mkdir("app");
+            scratch
+        }
+
+        /// Creates relative and its parents with the modes the image uses for
+        /// directories, whatever the umask.
+        fn mkdir(&self, relative: &str) {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(&path).unwrap();
+            #[cfg(unix)]
+            for dir in path.ancestors().take_while(|dir| dir.starts_with(&self.0)) {
+                set_mode(dir, 0o755);
+            }
         }
 
         fn app(&self) -> PathBuf {
@@ -1068,8 +1110,17 @@ mod directory_tests {
 
         fn write(&self, relative: &str, contents: &str) {
             let path = self.0.join(relative);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, contents).unwrap();
+            self.mkdir(
+                path.parent()
+                    .unwrap()
+                    .strip_prefix(&self.0)
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+            );
+            std::fs::write(&path, contents).unwrap();
+            #[cfg(unix)]
+            set_mode(&path, 0o644);
         }
 
         fn webui(self) -> Self {
@@ -1088,6 +1139,12 @@ mod directory_tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(unix)]
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
     fn walk(root: &Path) -> trc::Result<DirectoryBundle> {
@@ -1200,9 +1257,80 @@ mod directory_tests {
         assert!(walk(&scratch.app()).is_ok());
 
         symlink("app", scratch.0.join("linked")).unwrap();
-        let root = file_url_path(&format!("file://{}/linked/", scratch.0.display())).unwrap();
+        let url = format!("file://{}/linked/", scratch.0.display());
+        let root = app_directory(&url, &scratch.0).unwrap();
         assert_eq!(root, scratch.0.join("linked"));
         assert_eq!(refusal(&root), "Application directory is a symbolic link");
+    }
+
+    #[test]
+    fn serves_directories_below_the_base_only() {
+        let base = Path::new("/opt/stalwart");
+        assert_eq!(
+            app_directory("file:///opt/stalwart/webui/", base),
+            Some(PathBuf::from("/opt/stalwart/webui"))
+        );
+        assert_eq!(app_directory("file:///var/lib/stalwart/webui/", base), None);
+        assert_eq!(app_directory("file:///opt/stalwart-other/", base), None);
+        assert_eq!(app_directory("file:///opt/stalwart/../../etc/", base), None);
+        assert_eq!(
+            app_directory("file:///opt/stalwart/webui/../../../etc", base),
+            None
+        );
+        assert_eq!(app_directory("file://opt/stalwart/webui", base), None);
+        assert_eq!(
+            app_directory("https://example.org/opt/stalwart/webui", base),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checks_the_manifest_before_walking() {
+        let scratch = Scratch::new().webui();
+        std::fs::remove_file(scratch.app().join("stalwart-app.json")).unwrap();
+        std::os::unix::fs::symlink("index.html", scratch.app().join("linked.html")).unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "Application bundle does not contain a manifest"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_hard_links() {
+        let scratch = Scratch::new().webui();
+        scratch.write("outside/secret.txt", "secret");
+        std::fs::hard_link(
+            scratch.0.join("outside/secret.txt"),
+            scratch.app().join("assets/secret.txt"),
+        )
+        .unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "Application directory holds a file with more than one hard link"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_writable_entries() {
+        let scratch = Scratch::new().webui();
+        let writable = "Application directory holds a group- or world-writable entry";
+        for (relative, mode, kept) in [
+            ("app/assets/index-1a2b.js", 0o664, 0o644),
+            ("app/assets/fonts", 0o757, 0o755),
+            ("app/stalwart-app.json", 0o646, 0o644),
+            ("app", 0o775, 0o755),
+        ] {
+            set_mode(&scratch.0.join(relative), mode);
+            assert_eq!(refusal(&scratch.app()), writable, "{relative}");
+            set_mode(&scratch.0.join(relative), kept);
+        }
+        set_mode(&scratch.0.join("app/assets/index-1a2b.js"), 0o444);
+        set_mode(&scratch.0.join("app/assets"), 0o555);
+        assert!(walk(&scratch.app()).is_ok());
+        set_mode(&scratch.0.join("app/assets"), 0o755);
     }
 }
 
