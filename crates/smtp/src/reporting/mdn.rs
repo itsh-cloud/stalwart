@@ -68,6 +68,8 @@ impl MdnSender {
         raw_message: &[u8],
     ) -> MdnOutcome {
         let session = self.session.as_mut();
+        // A hook's change of sender for the previous receipt must not carry over.
+        session.data.mail_from = Some(SessionAddress::new(from_address.to_string()));
         session.data.rcpt_to.clear();
         if !session.is_allowed().await {
             return MdnOutcome::RateLimited;
