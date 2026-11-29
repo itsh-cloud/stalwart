@@ -52,6 +52,24 @@ else
   echo "ok    stripped file keeps its code and its non-SEL snippet"
 fi
 
+# --- a rewritten file keeps every other byte, CRLF line endings included
+rm -rf "$TREE"; mkdir -p "$TREE/src"
+printf '/*\r\n * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SEL\r\n */\r\nexport const a = 1;\r\n' > "$WORK/head"
+printf 'export const b = 2;\r\n' > "$WORK/tail"
+snippet '' LicenseRef-SEL | sed 's/$/\r/' > "$WORK/sel"
+cat "$WORK/head" "$WORK/sel" "$WORK/tail" > "$TREE/src/crlf.ts"
+cat "$WORK/head" "$WORK/tail" > "$WORK/expected"
+printf 'src/crlf.ts 1\n' > "$PINS"
+expect "file with CRLF line endings" 0 "removed 1 SEL-only snippets from 1 files"
+cmp -s "$WORK/expected" "$TREE/src/crlf.ts" && echo "ok    CRLF file keeps its other bytes" \
+  || { echo "FAIL  CRLF file keeps its other bytes"; fails=$((fails + 1)); }
+
+# --- a file holding a snippet marker that is not UTF-8 fails, unchanged
+tree; printf 'const bad = "\377";\n' >> "$TREE/src/dual.ts"; cp "$TREE/src/dual.ts" "$WORK/before"
+expect "snippet file that is not valid UTF-8" 1 "src/dual.ts: not valid UTF-8"
+cmp -s "$WORK/before" "$TREE/src/dual.ts" && echo "ok    invalid UTF-8 file is left unchanged" \
+  || { echo "FAIL  invalid UTF-8 file is left unchanged"; fails=$((fails + 1)); }
+
 # --- counts or files other than pinned fail, and nothing is written
 tree; printf 'src/dual.ts 2\nsrc/other.ts 1\n' > "$PINS"
 expect "pinned file without SEL snippets" 1 "src/other.ts: found 0, pinned 1"
