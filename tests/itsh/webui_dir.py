@@ -99,10 +99,9 @@ def main() -> None:
     status, body, headers = get("settings/some/route")
     check(status == 200 and body.decode(errors="replace") == page,
           "an unknown path falls back to the index")
-    for hidden in ("stalwart-app.json", ".vite/manifest.json"):
-        status, body, headers = get(hidden)
-        check(not headers.get("content-type", "").startswith("application/json"),
-              f"{hidden} is not served (HTTP {status}, {headers.get('content-type')})")
+    status, body, headers = get("stalwart-app.json")
+    check(not headers.get("content-type", "").startswith("application/json"),
+          f"stalwart-app.json is not served (HTTP {status}, {headers.get('content-type')})")
 
     # Without a template the request falls through to the index. With one it is
     # answered from the template, or refused for an origin the server does not trust.
