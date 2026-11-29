@@ -20,7 +20,6 @@ check 3 fails there.
 from __future__ import annotations
 
 import re
-import time
 from xml.sax.saxutils import escape
 
 import common
@@ -29,6 +28,9 @@ from common import check
 
 DOMAIN = rcpt.DOMAIN
 RATE = rcpt.RATE
+
+EWS_PATH = "/EWS/Exchange.asmx"
+EXCHANGE_PATHS = (EWS_PATH, "/mapi/emsmdb")
 
 SOAP = """<?xml version="1.0" encoding="utf-8"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
@@ -43,7 +45,7 @@ TEXT_RE = re.compile(r"<(?:[\w-]+:)?([\w-]+)(?:\s[^>]*)?>([^<]+)</")
 
 
 def ews(login: tuple[str, str], body: str) -> tuple[int, str]:
-    status, out = common.http("POST", "/EWS/Exchange.asmx", SOAP.format(body).encode(),
+    status, out = common.http("POST", EWS_PATH, SOAP.format(body).encode(),
                               auth=":".join(login),
                               headers={"Content-Type": "text/xml; charset=utf-8"})
     return status, out.decode(errors="replace")
@@ -79,8 +81,8 @@ def find_people(login: tuple[str, str], query: str) -> tuple[int, str]:
 
 
 def send(login: tuple[str, str], recipients: list[str]) -> tuple[int, str]:
-    mailboxes = "".join(f"<t:Mailbox><t:EmailAddress>{escape(rcpt)}</t:EmailAddress>"
-                        "</t:Mailbox>" for rcpt in recipients)
+    mailboxes = "".join(f"<t:Mailbox><t:EmailAddress>{escape(address)}</t:EmailAddress>"
+                        "</t:Mailbox>" for address in recipients)
     return ews(login, '<m:CreateItem MessageDisposition="SendOnly">'
                       "<m:Items><t:Message>"
                       "<t:Subject>acceptance</t:Subject>"
@@ -112,12 +114,12 @@ def directory_finds(login: tuple[str, str], other: str) -> dict[str, bool]:
 
 def main() -> None:
     # 1. The switch.
-    for path in ("/EWS/Exchange.asmx", "/mapi/emsmdb"):
+    for path in EXCHANGE_PATHS:
         status, _ = common.http("POST", path, b"")
         check(status == 404, f"default settings: POST {path} is not served: {status}, want 404")
     common.update_singleton("Exchange", {"enable": True})
     common.reload_settings()
-    for path in ("/EWS/Exchange.asmx", "/mapi/emsmdb"):
+    for path in EXCHANGE_PATHS:
         status, _ = common.http("POST", path, b"")
         check(status in (200, 401), f"enabled: POST {path} answers: {status}, want 200 or 401")
 
@@ -140,13 +142,11 @@ def main() -> None:
                                              "maxFailures": {"else": "20"}})
     common.reload_settings()
     rcpt.unblock_all()
-    third, third_pw = common.new_account(DOMAIN, "ews-c")
-    sender = (third, third_pw)
+    sender = common.new_account(DOMAIN, "ews-c")
     status, body = send(sender, [first])
     check(response_classes(body) == ["Success"],
           f"EWS submission to a valid recipient: HTTP {status}, {response_classes(body)}")
-    status, body = send(sender, [f"missing-{time.monotonic_ns()}-{i}@{DOMAIN}"
-                                 for i in range(RATE + 1)])
+    status, body = send(sender, rcpt.missing(RATE + 1))
     check(response_classes(body) == ["Error"],
           f"EWS submission to unknown recipients fails: HTTP {status}, {response_classes(body)}")
     status, body = send(sender, [first])
