@@ -165,23 +165,23 @@ deletes the SEL-only paths `webui/sel-delete.txt` lists, failing if one is
 missing, since upstream may have moved that code.
 `.github/scripts/strip_webui_sel.py` removes the SEL-only snippets that
 register or refer to them and fails unless the files and counts match
-`webui/sel-snippets.txt`. A reference left behind fails to resolve. Neither
-step edits through a patch, which would have to carry the SEL-only text as
-removed lines; `webui/sel.patch` only adds the `itsh-sel-free-bundle` plugin
-to `vite.config.ts`.
+`webui/sel-snippets.txt`. A reference left behind does not resolve, so it
+fails the build. Neither step edits through a patch, which would have to carry the
+SEL-only text as removed lines; `webui/sel.patch` only adds the
+`itsh-sel-free-bundle` plugin to `vite.config.ts`.
 
-`.github/scripts/check_webui_sel.py` then runs on the result. A file
-naming `LicenseRef-SEL` without the dual license fails it, as does any line of
-a dual-licensed file that names `LicenseRef-SEL` outside the dual license
+`.github/scripts/check_webui_sel.py` then runs on the result. A file naming
+`LicenseRef-SEL` without the dual license fails it, as does any line of a
+dual-licensed file that names `LicenseRef-SEL` outside the dual license
 identifier; only `.git`, `node_modules`, `LICENSES` and the top-level README
-are skipped. `npm ci` installs the locked dependencies without install
-scripts, of which only the macOS-only fsevents has one, and refuses a package
+are skipped. `npm ci` installs the locked dependencies without running install
+scripts (only fsevents, which is macOS-only, has one) and refuses a package
 whose `engines` exclude the Node version. Node is the newest LTS release, 26;
 upstream builds its release with 22. `npm run build` type-checks and bundles,
 and the plugin fails the build if a bundled module lies under a path the
 deletion list names, which it reads from `SEL_DELETE_LIST`, or names
-`LicenseRef-SEL` without the dual license. The runtime image gets `dist/`
-owned by root and read-only.
+`LicenseRef-SEL` without the dual license. The runtime image gets `dist/` owned
+by root and read-only.
 
 ### The loader patch
 
@@ -189,14 +189,14 @@ owned by root and read-only.
 first checks whether a `file://` `resourceUrl` names a directory. If it does,
 `walk_directory` builds the routes an unpacked bundle would get: the manifest
 is checked as in a zip, the index gets each prefix's base href and the
-Application's OAuth meta tags, `oauth-client.json` becomes the client template,
-and neither it, `stalwart-app.json` nor a top-level `.vite/` is served. The
-walk refuses symbolic links, special files and any name that is not one plain
-path component, so every file it serves lies inside the directory. Nothing is
-read from or written to the bundle cache, and there is no staging directory to
-delete when the routes are replaced. Files are read from the directory per
-request, as they are from a staging directory. Zip files and HTTP URLs take
-upstream's path unchanged.
+Application's OAuth meta tags, and `oauth-client.json` becomes the client
+template. Neither it nor `stalwart-app.json` is served as a file, and nothing
+under a top-level `.vite/` is. The walk refuses symbolic links, special files
+and any name that is not valid UTF-8 or not one plain path component, so every
+file it serves lies inside the directory. Nothing is read from or written to
+the bundle cache, and there is no staging directory to delete when the routes
+are replaced. Files are read from the directory per request, as they are from a
+staging directory. Zip files and HTTP URLs take upstream's path unchanged.
 
 A restart on a new image serves the new WebUI without a refresh, and
 `autoUpdateInterval` and `unpackDirectory` do not apply. The server accepts
@@ -238,10 +238,12 @@ and `tests/itsh/plants/webui_strip.sh` check `check_webui_sel.py` and
    in `webui/sel-delete.txt`, and each file with SEL-only snippets in
    `webui/sel-snippets.txt` with their count. Delete the listed paths, run
    `strip_webui_sel.py` and `check_webui_sel.py`, and type-check with
-   `npm ci && npx tsc -b`. If code around a removed snippet needs an edit to
-   compile, add it to `webui/sel.patch` without SEL-only text.
+   `npm ci && npx tsc -b`. Commit the deletions and the strip in the clone.
+   If code around a removed snippet needs an edit to compile, make it without
+   SEL-only text and leave it uncommitted.
 3. Carry the `itsh-sel-free-bundle` plugin into `vite.config.ts` and replace
-   everything below the header of `webui/sel.patch` with `git diff`.
+   everything below the header of `webui/sel.patch` with `git diff`, which
+   then holds only the plugin and those edits.
 4. Check that every `engines` range in `package-lock.json` accepts the current
    Node LTS release, and move the `node` image to it if one is newer.
 5. Build the image and run `tests/itsh/webui_dir.py`.
@@ -369,8 +371,7 @@ third-party proc-macro that reads a file without declaring it, such as
 `include-flate`'s `flate!`, which jieba-rs brings into the graph, is covered by
 neither check.
 `.dockerignore` lets `check_dep_info.sh` into the build context, along with
-the WebUI's scripts, lists and patch, which are checked on their own (see "The
-WebUI from source").
+the WebUI's scripts, lists and patch (see "The WebUI from source").
 
 The feature set is upstream's image's without `enterprise`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.

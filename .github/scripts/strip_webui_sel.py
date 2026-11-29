@@ -4,12 +4,12 @@
 A snippet runs from the line naming SPDX-SnippetBegin to the next line naming
 SPDX-SnippetEnd, both removed with it, and is SEL-only if a license identifier
 inside it names LicenseRef-SEL without the dual license. The pins file lists
-each file holding such snippets with how many it holds; any other file or
-count fails, so a new base is reviewed before its snippets go. So does a
-snippet that does not end, begins inside another or ends on its own first
-line, which this line-wise removal cannot handle, and a file holding a snippet
-marker that is not valid UTF-8. Every other byte of a rewritten file, line
-endings included, is kept.
+each file holding such snippets with how many it holds. Any other file or
+count fails, so a new base is reviewed before its snippets go. A snippet that
+does not end, begins inside another or ends on its own first line fails too,
+since this line-wise removal cannot handle it, and so does a file holding a
+snippet marker that is not valid UTF-8. Every other byte of a rewritten file,
+line endings included, is kept.
 
 usage: strip_webui_sel.py <webui tree> <pins file>
 """
