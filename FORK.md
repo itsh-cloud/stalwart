@@ -129,9 +129,9 @@ and a change of sender replaces the receipt's null return path.
 
 Milters and the spam filter still do not run for read receipts, as upstream.
 A hook sees the account's address as the sender, while the receipt is queued
-with a null return path, and sees the recipients before aliases and mailing
-lists are resolved, which the SMTP path does at RCPT. `MDN/send` reports a
-rejected receipt as not queued, without the hook's reply text.
+with a null return path. It also sees the recipients before aliases and
+mailing lists are resolved, which the SMTP path does at RCPT. `MDN/send`
+reports a rejected receipt as not queued, without the hook's reply text.
 
 ### Accepting the change
 
@@ -162,10 +162,10 @@ every other (see "Tenant scope" below). EWS `GetUserAvailability` answers
 `ErrorMailRecipientNotFound` for an unknown address, so it shows whether an
 address exists whatever the flag, as SMTP `RCPT TO` does.
 
-Exchange requests check the login and its OAuth scopes, and sending checks
-`emailSend`. There is no Exchange permission like the per-command IMAP or
-per-method JMAP ones, so a login those permissions restrict still reaches its
-data over EWS, ActiveSync and MAPI.
+Exchange checks the login, its OAuth scopes and a few general permissions, such
+as `emailSend` for sending. There is no Exchange permission like the
+per-command IMAP or per-method JMAP ones, so a login those permissions restrict
+still reaches its data over EWS, ActiveSync and MAPI.
 
 Exchange submissions count against the login, and Exchange read receipts run
 the DATA-stage hooks, both as described above. Read receipts queue without the
@@ -178,13 +178,13 @@ checks hold on stock 1.2.1.
 
 ## Tenant scope
 
-The same-tenant checks are `enterprise` code, so this build has none. Since
-1.2.0, while `shareFreeBusy` in the calendar settings is on, the default, any
-account reads any other account's free/busy through JMAP
+The same-tenant checks are `enterprise` code, so this build has none.
+`shareFreeBusy` in the calendar settings, new in 1.2.0 and on by default, lets
+any account read any other account's free/busy through JMAP
 `Principal/getAvailability`, CalDAV scheduling and, with Exchange on, EWS
 `GetUserAvailability`. `allowDirectoryQueries` in the sharing settings opens
-JMAP and DAV principal lookups to every account and is the only gate on the
-Exchange address book. A multi-tenant deployment turns both off.
+JMAP and DAV principal lookups to every account and is the only setting that
+gates the Exchange address book. A multi-tenant deployment needs both off.
 
 ## Patches upstream absorbed
 
