@@ -2,7 +2,7 @@
 #
 # ITSH fork image. Mirrors the musl runtime stage of upstream's Dockerfile.build,
 # so it is a drop-in replacement for stalwartlabs/stalwart:<version>-alpine,
-# with two differences:
+# with three differences:
 #
 #   1. Built WITHOUT the "enterprise" cargo feature. Every file licensed solely
 #      under LicenseRef-SEL is gated behind that feature or sits in the scim
@@ -55,11 +55,14 @@ RUN set -e; \
     python3 /tmp/strip_webui_sel.py . /tmp/sel-snippets.txt; \
     git apply /tmp/sel.patch; \
     python3 /tmp/check_webui_sel.py .
-# Only fsevents, which is macOS-only, has an install script.
+# Only fsevents, which is macOS-only, has an install script. The build itself
+# runs without network access, and the log records a hash of what it produced.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --engine-strict --no-audit --no-fund && \
+    npm ci --ignore-scripts --engine-strict --no-audit --no-fund
+RUN --network=none \
     SEL_DELETE_LIST=/tmp/sel-delete.txt npm run build && \
-    chmod -R a=rX dist
+    chmod -R a=rX dist && \
+    echo "webui dist: $(find dist -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
 
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS base
 ARG ZIG_VERSION
