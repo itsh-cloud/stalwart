@@ -82,6 +82,7 @@ wrong way. Run them from the repository root after every rebase.
 | `lock_layout.sh` | the lock check and the offline dependency build share one `RUN` in `Dockerfile.itsh` | sh |
 | `lock_trip.sh` | the lock check stops a build whose locked dependencies differ | docker |
 | `webui_sel.sh` | `.github/scripts/check_webui_sel.py` | sh, python3 |
+| `webui_strip.sh` | `.github/scripts/strip_webui_sel.py` | sh, python3 |
 
 ```sh
 tests/itsh/plants/sel_gating.sh
@@ -89,6 +90,7 @@ tests/itsh/plants/dep_info.sh
 tests/itsh/plants/lock_layout.sh
 tests/itsh/plants/lock_trip.sh
 tests/itsh/plants/webui_sel.sh
+tests/itsh/plants/webui_strip.sh
 ```
 
 `lock_trip.sh` builds the image's builder stage up to the dependency build, so

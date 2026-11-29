@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries two behavioural patches plus build changes. Everything else is
+and carries three behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.2.1**. Branch: **`itsh/v1.2.1`**.
@@ -143,6 +143,114 @@ rejecting hook must stop the receipt, and `MDN/send` must report it in
 last to its own receipt only. It fails on stock 1.2.1, where the hook sees no
 receipt.
 
+## The WebUI from source
+
+The image ships the WebUI at `/opt/stalwart/webui/`, built from the source of
+[stalwartlabs/webui](https://github.com/stalwartlabs/webui) with its SEL-only
+code removed, and the server serves it from that directory for an Application
+whose `resourceUrl` is `file:///opt/stalwart/webui/`.
+
+Upstream's default Application downloads the release bundle `webui.zip`, which
+upstream builds from the whole source, SEL-only dashboard and live tracing
+pages included. The loader takes only a zip and prefers the copy it cached in
+the blob store over `resourceUrl` until `autoUpdateInterval` (90 days by
+default) runs out, so a WebUI that changed in a new image would not be served
+after a restart. A directory has no cached copy.
+
+### The build
+
+The `webui` stage of `Dockerfile.itsh` fetches the tag `v<WEBUI_VERSION>`,
+fails unless it resolves to `WEBUI_COMMIT` and checks out that commit. It then
+deletes the SEL-only paths `webui/sel-delete.txt` lists,
+`src/features/dashboard/`, `src/features/tracing/` and
+`src/extensions/pages.sel.ts`, and fails if one is missing, since upstream may
+have moved that code. `.github/scripts/strip_webui_sel.py` removes the seven
+SEL-only snippets that register or refer to them, in `src/extensions/pages.ts`,
+`src/components/layout/navTree.ts`, `src/pages/AdminPanel.tsx` and
+`src/types/schema.ts`, each from its `SPDX-SnippetBegin` line to its
+`SPDX-SnippetEnd` line. It fails unless the files and counts match
+`webui/sel-snippets.txt`, and on a snippet that does not end, begins inside
+another or ends on its own first line. A reference left behind fails to
+resolve. Neither step edits through a patch, which would have to carry the
+SEL-only text as removed lines; `webui/sel.patch` only adds the
+`itsh-sel-free-bundle` plugin to `vite.config.ts`.
+
+`.github/scripts/check_webui_sel.py` then runs on the result. A file
+naming `LicenseRef-SEL` without the dual license fails it, as does any line of
+a dual-licensed file that names `LicenseRef-SEL` outside the dual license
+identifier; only `.git`, `node_modules`, `LICENSES` and the top-level README
+are skipped. `npm ci` installs the locked dependencies without install
+scripts, of which only the macOS-only fsevents has one, and refuses a package
+whose `engines` exclude the Node version. Node is the newest LTS release, 26;
+upstream builds its release with 22. `npm run build` type-checks and bundles,
+and the plugin fails the build if a bundled module lies under a path the
+deletion list names, which it reads from `SEL_DELETE_LIST`, or names
+`LicenseRef-SEL` without the dual license. The runtime image gets `dist/`
+owned by root and read-only.
+
+### The loader patch
+
+`WebApplicationManager::unpack` in `crates/common/src/manager/application.rs`
+first checks whether a `file://` `resourceUrl` names a directory. If it does,
+`walk_directory` builds the routes an unpacked bundle would get: the manifest
+is checked as in a zip, the index gets each prefix's base href and the
+Application's OAuth meta tags, `oauth-client.json` becomes the client template,
+and neither it, `stalwart-app.json` nor a top-level `.vite/` is served. The
+walk refuses symbolic links, special files and any name that is not one plain
+path component, so every file it serves lies inside the directory. Nothing is
+read from or written to the bundle cache, and there is no staging directory to
+delete when the routes are replaced. Files are read from the directory per
+request, as they are from a staging directory. Zip files and HTTP URLs take
+upstream's path unchanged.
+
+A restart on a new image serves the new WebUI without a refresh, and
+`autoUpdateInterval` and `unpackDirectory` do not apply. The server accepts
+only a WebUI whose manifest major version is 2.
+
+### Residual behaviour
+
+A hard link inside the directory can name a file elsewhere on the same
+filesystem; the walk cannot tell it from a regular file. In the image the
+directory and its files belong to root and cannot be written.
+
+The WebUI built here has no dashboard or live tracing pages.
+
+### Accepting the change
+
+Unit tests next to the walk cover a built WebUI, the manifest rules, the OAuth
+client document and the refusal of symbolic links, including a symlinked
+directory named with a trailing slash:
+
+```sh
+cargo test -p common --lib manager::application::directory_tests
+```
+
+`tests/itsh/webui_dir.py` points an Application at the directory and checks
+the rewritten index, every asset it loads and the files that must not be
+served, then that an index changed in a second image is served after a restart
+without a refresh. It fails on stock 1.2.1, which reads a `file://` URL as a
+zip and serves nothing from a directory. `tests/itsh/plants/webui_sel.sh`
+and `tests/itsh/plants/webui_strip.sh` check `check_webui_sel.py` and
+`strip_webui_sel.py`.
+
+### Bumping the WebUI
+
+1. Set `WEBUI_VERSION` and `WEBUI_COMMIT` in `Dockerfile.itsh` to the new tag
+   and the commit it resolves to:
+   `git ls-remote https://github.com/stalwartlabs/webui.git 'refs/tags/vX.Y.Z^{}'`.
+2. In a clone at that commit, run `check_webui_sel.py` on the unpatched tree.
+   Put each SEL-only file it lists, or the directory holding only such files,
+   in `webui/sel-delete.txt`, and each file with SEL-only snippets in
+   `webui/sel-snippets.txt` with their count. Delete the listed paths, run
+   `strip_webui_sel.py` and `check_webui_sel.py`, and type-check with
+   `npm ci && npx tsc -b`. If code around a removed snippet needs an edit to
+   compile, add it to `webui/sel.patch` without SEL-only text.
+3. Carry the `itsh-sel-free-bundle` plugin into `vite.config.ts` and replace
+   everything below the header of `webui/sel.patch` with `git diff`.
+4. Check that every `engines` range in `package-lock.json` accepts the current
+   Node LTS release, and move the `node` image to it if one is newer.
+5. Build the image and run `tests/itsh/webui_dir.py`.
+
 ## Exchange
 
 The image compiles upstream's `exchange` feature (EWS, Autodiscover,
@@ -265,7 +373,9 @@ so new or changed build-time code fails until it is reviewed and re-pinned. A
 third-party proc-macro that reads a file without declaring it, such as
 `include-flate`'s `flate!`, which jieba-rs brings into the graph, is covered by
 neither check.
-`.dockerignore` lets `check_dep_info.sh` into the build context.
+`.dockerignore` lets `check_dep_info.sh` into the build context, along with
+the WebUI's scripts, lists and patch, which are checked on their own (see "The
+WebUI from source").
 
 The feature set is upstream's image's without `enterprise`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.
@@ -288,7 +398,7 @@ release that tag pointed to when 1.2.1 shipped, Zig is checked against the
 digests published for it, and cargo-chef and cargo-zigbuild are installed from
 crates.io with `--locked`.
 Upstream builds cargo-zigbuild from a git commit, which release 0.24.1 contains.
-Both base images are pinned by digest as well as tag, the server build runs
+Every base image is pinned by digest as well as tag, the server build runs
 with `--locked`, and `itsh-image.yml` pins every action to a commit SHA. The
 dependency build (`cargo chef cook`) cannot: cargo-chef masks local crate
 versions to 0.0.1 but leaves the lock's `http 1.2.1` reference to the local
@@ -375,6 +485,15 @@ The read receipt hook patch adds `crates/smtp/src/reporting/mdn_hooks.rs` and
 calls it from `MdnSender::send`. After rebasing, check that `MdnSender` still
 queues without `queue_message`, and drop the patch once upstream runs the
 hooks for read receipts itself.
+
+The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
+and adds `walk_directory`, splitting `check_manifest` out of
+`verify_manifest`. After rebasing, check that `serve` still only looks a
+request path up in the routes' resource map and never joins it to a
+filesystem path, which is what keeps a request inside the directory, and that
+every manifest rule upstream adds lands in `check_manifest`. Drop the patch
+once upstream serves a directory itself. A new WebUI release is a separate
+bump (see "Bumping the WebUI").
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into
 `Dockerfile.itsh` and keep them pinned: a fixed Rust image tag, Zig digests from
