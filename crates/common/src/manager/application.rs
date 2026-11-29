@@ -801,9 +801,9 @@ fn check_manifest(contents: &[u8], url: &str) -> trc::Result<()> {
     }
 }
 
-/// The path of a `file://` URL below base made of plain components only, since
-/// `Path::starts_with` takes `base/../..` to lie below base. It has no trailing
-/// slash, which would make lstat follow a symlinked root.
+/// The path of a `file://` URL that lies below base and has only plain
+/// components; `Path::starts_with` alone takes `base/../..` to lie below base.
+/// The trailing slash is dropped, since it would make lstat follow a symlinked root.
 fn app_directory(url: &str, base: &Path) -> Option<PathBuf> {
     let path = Path::new(url.strip_prefix("file://")?);
     path.components()

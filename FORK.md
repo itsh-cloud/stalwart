@@ -176,38 +176,40 @@ dual-licensed file that names `LicenseRef-SEL` outside the dual license
 identifier; only `.git`, `node_modules`, `LICENSES` and the top-level README
 are skipped. `npm ci` installs the locked dependencies without running install
 scripts (only fsevents, which is macOS-only, has one) and refuses a package
-whose `engines` exclude the Node version. Node is the newest LTS release, 26;
-upstream builds its release with 22. `npm run build` type-checks and bundles
-without network access, and the plugin fails the build if a bundled module
-lies under a path the deletion list names, which it reads from
-`SEL_DELETE_LIST`, or names `LicenseRef-SEL` without the dual license. The log
-records a sha256 over the files of `dist/`, which the runtime image gets owned
-by root and read-only.
+whose `engines` exclude the Node version. The `node` image is the newest LTS
+release; upstream builds its release with 22. `npm run build` type-checks and
+bundles without network access, and the plugin fails the build if a bundled
+module lies under a path the deletion list names, which it reads from
+`SEL_DELETE_LIST`, or names `LicenseRef-SEL` without the dual license. The
+build log records a sha256 over the files of `dist/`. The runtime image gets
+`dist/` owned by root and read-only.
 
 ### The loader patch
 
 `WebApplicationManager::unpack` in `crates/common/src/manager/application.rs`
 first checks whether a `file://` `resourceUrl` names a directory below
-`/opt/stalwart` by plain path components only; any other directory takes the
-zip path and fails there. If it does, `walk_directory` checks the manifest as
-in a zip before it reads anything else, then builds the routes an unpacked
-bundle would get: the index gets each prefix's base href and the
+`/opt/stalwart`, by plain path components only. Any other directory takes the
+zip path and fails there. For one that does, `walk_directory` checks the
+manifest as in a zip before it reads anything else, then builds the routes an
+unpacked bundle would get: the index gets each prefix's base href and the
 Application's OAuth meta tags, and `oauth-client.json` becomes the client
 template. Neither it nor `stalwart-app.json` is served as a file, and nothing
 under a top-level `.vite/` is. The walk refuses symbolic links, special files,
 any name that is not valid UTF-8 or not one plain path component, a file with
-more than one hard link and anything group- or world-writable, so every file
-it serves lies inside the directory. Nothing is read from or written to
-the bundle cache, and there is no staging directory to delete when the routes
-are replaced. Files are read from the directory per request, as they are from a
+more than one hard link and anything group- or world-writable, so every file it
+serves lies inside the directory. Nothing is read from or written to the bundle
+cache, and there is no staging directory to delete when the routes are
+replaced. Files are read from the directory per request, as they are from a
 staging directory. Zip files and HTTP URLs take upstream's path unchanged.
 
 A restart on a new image serves the new WebUI without a refresh, and
 `autoUpdateInterval` and `unpackDirectory` do not apply. The server accepts
 only a WebUI whose manifest major version is 2.
 
-The default Application a new store gets serves `file:///opt/stalwart/webui/`
-instead of upstream's release bundle (`crates/common/src/manager/defaults.rs`).
+A store without any Application gets a default one that serves
+`file:///opt/stalwart/webui/` instead of upstream's release bundle
+(`crates/common/src/manager/defaults.rs`). An Application already stored keeps
+its `resourceUrl`.
 
 ### Residual behaviour
 
@@ -219,11 +221,11 @@ The WebUI built here has no dashboard or live tracing pages.
 
 ### Accepting the change
 
-Unit tests next to the walk cover a built WebUI, including the `.vite/` it
-skips, the base and plain-component rule, the manifest rules and that the
-manifest is checked first, the OAuth client document and the refusal of
-symbolic links, including a symlinked directory named with a trailing slash,
-hard links and writable entries:
+Unit tests next to the walk cover a built WebUI and the `.vite/` it skips, the
+base and plain-component rule, the manifest rules and that the manifest is
+checked first, the OAuth client document, and the refusal of symbolic links (a
+symlinked directory named with a trailing slash included), hard links and
+writable entries:
 
 ```sh
 cargo test -p common --lib manager::application::directory_tests
