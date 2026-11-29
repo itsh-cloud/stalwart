@@ -12,12 +12,13 @@ library only. Each prints one line per check and exits non-zero if any fails.
 | `mdn_hooks.py` | read receipts sent with `MDN/send` run the DATA-stage MTA hooks |
 | `oauth_scoped_credentials.py` | an app password or API key cannot authorize an OAuth client |
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
+| `webui_dir.py` | an Application whose `resourceUrl` names a directory is served from it, also after a restart on a changed image |
 
 `rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
 recipient stage settings. `exchange.py` also turns Exchange on and changes
 `allowDirectoryQueries` in the Sharing settings. `mdn_hooks.py` registers an
-MTA hook while it runs. Every script creates accounts. Use a scratch server
-only.
+MTA hook while it runs. `webui_dir.py` adds an Application. Every other script
+creates accounts. Use a scratch server only.
 
 ## Start a server
 
@@ -54,6 +55,17 @@ docker run --rm --network container:stalwart-acceptance \
 `HOOK_PORT`. The defaults match the command above and the server's default
 listeners. A script ends with `PASS` when every check holds.
 
+`webui_dir.py` runs twice, the second time on an image built from the first
+whose WebUI index differs:
+
+```sh
+printf 'FROM %s\nUSER root\nRUN echo "<!-- itsh-webui-dir-changed -->" >> /opt/stalwart/webui/index.html\nUSER stalwart\n' \
+  <image> | docker build -t stalwart-webui-changed -
+```
+
+Run it, replace the server with a container of `stalwart-webui-changed` on
+the same `etc` and `data` directories, and run it again with `--restarted`.
+
 Remove the container and the `etc` and `data` directories afterwards.
 
 ## Check plants
@@ -69,12 +81,14 @@ wrong way. Run them from the repository root after every rebase.
 | `dep_info.sh` | `.github/scripts/check_dep_info.sh` | sh |
 | `lock_layout.sh` | the lock check and the offline dependency build share one `RUN` in `Dockerfile.itsh` | sh |
 | `lock_trip.sh` | the lock check stops a build whose locked dependencies differ | docker |
+| `webui_sel.sh` | `.github/scripts/check_webui_sel.py` | sh, python3 |
 
 ```sh
 tests/itsh/plants/sel_gating.sh
 tests/itsh/plants/dep_info.sh
 tests/itsh/plants/lock_layout.sh
 tests/itsh/plants/lock_trip.sh
+tests/itsh/plants/webui_sel.sh
 ```
 
 `lock_trip.sh` builds the image's builder stage up to the dependency build, so
