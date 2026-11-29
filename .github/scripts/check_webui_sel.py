@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Fail if the patched WebUI tree still holds code licensed under LicenseRef-SEL.
 
-Dockerfile.itsh builds the WebUI from upstream's source after webui/sel.patch
-removes its SEL-only files and snippets. Upstream can add more of either in a
-new release, so the build runs this check on the patched tree before it
-installs anything.
+Dockerfile.itsh builds the WebUI from upstream's source after deleting its
+SEL-only files and stripping its SEL-only snippets. Upstream can add more of
+either in a new release, so the build runs this check on the patched tree
+before it installs anything.
 
 A file naming LicenseRef-SEL anywhere, in any comment style, is SEL-only unless
 it names the dual license. In a dual-licensed file every other line naming
 LicenseRef-SEL marks an SEL-only snippet, or a marker in a form this check does
-not parse, and fails either way. Only the documentation that never reaches the
-bundle is skipped.
+not parse, and fails either way.
 
 usage: check_webui_sel.py <webui tree>
 """
@@ -57,10 +56,12 @@ def main() -> int:
         return 1
     if sel_only:
         print("SEL-only files in the WebUI tree:")
-        print("".join(f"  {p}\n" for p in sel_only), end="")
+        for name in sel_only:
+            print(f"  {name}")
     if sel_lines:
         print("Lines naming LicenseRef-SEL outside the dual license identifier:")
-        print("".join(f"  {p}\n" for p in sel_lines), end="")
+        for line in sel_lines:
+            print(f"  {line}")
     if sel_only or sel_lines:
         print(f"\n{len(sel_only)} SEL-only files and {len(sel_lines)} SEL lines "
               f"among {scanned} files")

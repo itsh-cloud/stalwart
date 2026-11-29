@@ -830,13 +830,7 @@ fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<
         for entry in std::fs::read_dir(&dir).map_err(unpack_error)? {
             let entry = entry.map_err(unpack_error)?;
             let file_name = entry.file_name();
-            let Some(name) = file_name.to_str().filter(|name| {
-                let mut components = Path::new(name).components();
-                matches!(
-                    (components.next(), components.next()),
-                    (Some(Component::Normal(_)), None)
-                )
-            }) else {
+            let Some(name) = file_name.to_str().filter(|name| is_plain_component(name)) else {
                 return Err(error(&prefix).details(format_compact!(
                     "Application directory holds an unusable file name: {}",
                     file_name.to_string_lossy()
@@ -891,6 +885,14 @@ fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<
         })
         .transpose()?;
     Ok(bundle)
+}
+
+fn is_plain_component(name: &str) -> bool {
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
 }
 
 fn content_type(file_name: &str) -> &'static str {
