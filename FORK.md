@@ -165,8 +165,8 @@ deletes the SEL-only paths `webui/sel-delete.txt` lists, failing if one is
 missing, since upstream may have moved that code.
 `.github/scripts/strip_webui_sel.py` removes the SEL-only snippets that
 register or refer to them and fails unless the files and counts match
-`webui/sel-snippets.txt`. A reference left behind does not resolve, so it
-fails the build. Neither step edits through a patch, which would have to carry the
+`webui/sel-snippets.txt`. A reference left behind does not resolve, so it fails
+the build. Neither step edits through a patch, which would have to carry the
 SEL-only text as removed lines; `webui/sel.patch` only adds the
 `itsh-sel-free-bundle` plugin to `vite.config.ts`.
 
@@ -177,23 +177,27 @@ identifier; only `.git`, `node_modules`, `LICENSES` and the top-level README
 are skipped. `npm ci` installs the locked dependencies without running install
 scripts (only fsevents, which is macOS-only, has one) and refuses a package
 whose `engines` exclude the Node version. Node is the newest LTS release, 26;
-upstream builds its release with 22. `npm run build` type-checks and bundles,
-and the plugin fails the build if a bundled module lies under a path the
-deletion list names, which it reads from `SEL_DELETE_LIST`, or names
-`LicenseRef-SEL` without the dual license. The runtime image gets `dist/` owned
+upstream builds its release with 22. `npm run build` type-checks and bundles
+without network access, and the plugin fails the build if a bundled module
+lies under a path the deletion list names, which it reads from
+`SEL_DELETE_LIST`, or names `LicenseRef-SEL` without the dual license. The log
+records a sha256 over the files of `dist/`, which the runtime image gets owned
 by root and read-only.
 
 ### The loader patch
 
 `WebApplicationManager::unpack` in `crates/common/src/manager/application.rs`
-first checks whether a `file://` `resourceUrl` names a directory. If it does,
-`walk_directory` builds the routes an unpacked bundle would get: the manifest
-is checked as in a zip, the index gets each prefix's base href and the
+first checks whether a `file://` `resourceUrl` names a directory below
+`/opt/stalwart` by plain path components only; any other directory takes the
+zip path and fails there. If it does, `walk_directory` checks the manifest as
+in a zip before it reads anything else, then builds the routes an unpacked
+bundle would get: the index gets each prefix's base href and the
 Application's OAuth meta tags, and `oauth-client.json` becomes the client
 template. Neither it nor `stalwart-app.json` is served as a file, and nothing
-under a top-level `.vite/` is. The walk refuses symbolic links, special files
-and any name that is not valid UTF-8 or not one plain path component, so every
-file it serves lies inside the directory. Nothing is read from or written to
+under a top-level `.vite/` is. The walk refuses symbolic links, special files,
+any name that is not valid UTF-8 or not one plain path component, a file with
+more than one hard link and anything group- or world-writable, so every file
+it serves lies inside the directory. Nothing is read from or written to
 the bundle cache, and there is no staging directory to delete when the routes
 are replaced. Files are read from the directory per request, as they are from a
 staging directory. Zip files and HTTP URLs take upstream's path unchanged.
@@ -202,19 +206,24 @@ A restart on a new image serves the new WebUI without a refresh, and
 `autoUpdateInterval` and `unpackDirectory` do not apply. The server accepts
 only a WebUI whose manifest major version is 2.
 
+The default Application a new store gets serves `file:///opt/stalwart/webui/`
+instead of upstream's release bundle (`crates/common/src/manager/defaults.rs`).
+
 ### Residual behaviour
 
-A hard link inside the directory can name a file elsewhere on the same
-filesystem; the walk cannot tell it from a regular file. In the image the
-directory and its files belong to root and cannot be written.
+Files are opened again on each request, so whoever can write into the
+directory could replace an entry with a symbolic link after the walk. In the
+image only root can write there.
 
 The WebUI built here has no dashboard or live tracing pages.
 
 ### Accepting the change
 
-Unit tests next to the walk cover a built WebUI, the manifest rules, the OAuth
-client document and the refusal of symbolic links, including a symlinked
-directory named with a trailing slash:
+Unit tests next to the walk cover a built WebUI, including the `.vite/` it
+skips, the base and plain-component rule, the manifest rules and that the
+manifest is checked first, the OAuth client document and the refusal of
+symbolic links, including a symlinked directory named with a trailing slash,
+hard links and writable entries:
 
 ```sh
 cargo test -p common --lib manager::application::directory_tests
@@ -483,13 +492,16 @@ queues without `queue_message`, and drop the patch once upstream runs the
 hooks for read receipts itself.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
-and adds `walk_directory`, splitting `check_manifest` out of
-`verify_manifest`. After rebasing, check that `serve` still only looks a
-request path up in the routes' resource map and never joins it to a
-filesystem path, which is what keeps a request inside the directory, and that
-every manifest rule upstream adds lands in `check_manifest`. Drop the patch
-once upstream serves a directory itself. A new WebUI release is a separate
-bump (see "Bumping the WebUI").
+and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.
+After rebasing, check that `serve` still only looks a request path up in the
+routes' resource map and never joins it to a filesystem path, which is what
+keeps a request inside the directory, and that every manifest rule upstream
+adds lands in `check_manifest`. The walk repeats the zip loop's rules for each
+file (the manifest withheld, `oauth-client.json` read as the template, the
+top-level `index.html` kept for rewriting), so a file rule upstream adds to the
+zip loop must be mirrored in `walk_directory`. Drop the patch once upstream
+serves a directory itself. A new WebUI release is a separate bump (see "Bumping
+the WebUI").
 
 When upstream changes `Dockerfile.build`, carry its toolchain versions into
 `Dockerfile.itsh` and keep them pinned: a fixed Rust image tag, Zig digests from
