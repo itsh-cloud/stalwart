@@ -19,8 +19,9 @@ It checks, in order:
 4. With the hook adding a header and changing the sender, the delivered
    receipt carries the header, and the recipient's Sieve script sees the new
    sender as the envelope sender.
-5. Of two receipts in one `MDN/send`, the hook changing the sender of the first
-   only, the hook sees the second with the account's own address as the sender.
+5. In one `MDN/send` of two receipts, where the hook changes the sender of the
+   first only, the hook sees the second with the account's own address as the
+   sender.
 
 Each case fails on stock 1.2.1, and 5 also fails without the sender reset.
 """
