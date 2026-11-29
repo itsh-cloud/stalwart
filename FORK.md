@@ -76,11 +76,10 @@ the same count.
 A JMAP or Exchange submission made as a group account, which any member may
 do, counts against the group, not the member. So any member can hold the
 group's sending for up to an hour, and each group gives a member one more
-budget to probe with. More generally, an Exchange submission counts against
-the mailbox it is sent from (`queue()` in `crates/exchange/src/submit.rs`
-builds the session for that account), which `submit()` allows for the login's
-own, a group it is a member of, or any account for a login with the
-impersonation permission.
+budget to probe with. An Exchange submission counts against the account it is
+sent from, for which `queue()` in `crates/exchange/src/submit.rs` builds the
+session. `submit()` allows the login's own account, a group it is a member of,
+or, with the `impersonate` permission, any account.
 
 Both checks fail open on a rate-store error, as upstream's IP check does.
 
@@ -117,29 +116,29 @@ while every other message a user sends passes the hooks. A deployment that
 enforces sending limits or records sent mail in a hook misses every read
 receipt.
 
-The hooks see the session's envelope, with the user's login, the identity's
-address as the sender and the receipt's recipients, and the generated receipt
-as the message (`run_mdn_hooks` in `crates/smtp/src/reporting/mdn_hooks.rs`).
-Their verdict applies as on the SMTP path. A reject, or a hook error with
-`tempFailOnError` on, leaves the receipt unqueued, and `MDN/send` reports it
-in `notSent`. A discard reports it as sent without queueing it. Changes to the
-headers, body and recipients apply, and a change of sender replaces the
-receipt's null return path.
+The hooks see the session's envelope, with the sending account's login, its
+address as the sender (the JMAP identity's or the Exchange account's) and the
+receipt's recipients, and the generated receipt as the message (`run_mdn_hooks`
+in `crates/smtp/src/reporting/mdn_hooks.rs`). Their verdict applies as on the
+SMTP path. A reject, or a hook error with `tempFailOnError` on, leaves the
+receipt unqueued, and `MDN/send` reports it in `notSent`. A discard reports it
+as sent without queueing it. Changes to the headers, body and recipients apply,
+and a change of sender replaces the receipt's null return path.
 
 ### Residual behaviour
 
 Milters and the spam filter still do not run for read receipts, as upstream.
-A hook sees the identity's address as the sender, while the receipt is queued
+A hook sees the account's address as the sender, while the receipt is queued
 with a null return path. `MDN/send` reports a rejected receipt as not queued,
 without the hook's reply text.
 
 ### Accepting the change
 
-`tests/itsh/mdn_hooks.py` registers a hook and checks that it sees an accepted
-receipt with the user's login and the receipt's recipient and that the receipt
-is delivered, and that a rejecting hook stops the receipt and `MDN/send`
-reports it as not sent. It fails on stock 1.2.1, where the hook sees no
-receipt.
+`tests/itsh/mdn_hooks.py` registers a hook and sends read receipts with
+`MDN/send`. An accepting hook must see the receipt with the sending account's
+login and the receipt's recipient, and the receipt must be delivered. A
+rejecting hook must stop the receipt, and `MDN/send` must report it in
+`notSent`. It fails on stock 1.2.1, where the hook sees no receipt.
 
 ## Exchange
 
@@ -153,15 +152,16 @@ When it is on, the Exchange address book (NSPI, the offline address book, EWS
 `allowDirectoryQueries` in the sharing settings, as JMAP `Principal/get` and
 `Principal/query` and DAV principal search do. Scans go through
 `DirectoryScan::open` (`crates/exchange/src/mapi/nspi/scan.rs`), which `Book`
-wraps, and lookups of one address through `visible_ref` and `visible_key`.
-With the flag off, an account finds no other account unless it holds
-`sysAccountQuery`. The scan's tenant filter is `enterprise` code, so this build
-has no tenant scope there: with the flag on, every account finds every other.
+wraps, and lookups of one address through `visible_ref` and `visible_key`. With
+the flag off, an account finds only itself, its groups and the accounts shared
+with it, unless it holds `sysAccountQuery`. The scan's tenant filter is
+`enterprise` code, so this build has no tenant scope there: with the flag on,
+every account finds every other.
 
 Free/busy does not follow that flag. EWS `GetUserAvailability` resolves any
 address and grants by `shareFreeBusy` in the calendar settings (on by
 default), the same rule as CalDAV scheduling, and the tenant check behind it is
-`enterprise` code as well. A multi-tenant deployment keeps
+`enterprise` code as well. A multi-tenant deployment needs both
 `allowDirectoryQueries` and `shareFreeBusy` off.
 
 Exchange submissions count against the login, and Exchange read receipts run
@@ -224,18 +224,18 @@ is reachable in this build.
 The check asks `cargo tree` which workspace crates this build compiles and with
 which features, fails unless the ones left out are exactly `scim` and
 `scim-proto`, and skips their files. It fails outright if `enterprise` or
-`dev_mode` is on in any compiled crate,
-which a dependency edge can do without touching `Dockerfile.itsh`. It then
-follows each SEL-only file's parent module chain, inferred from the directory
-layout, and accepts a gate only when its `cfg` is false for the features of the
-crate that holds the file, since features are per crate. A snippet needs such a
-gate on every item or statement at its own indentation, either above it
-or leading its line, and a gate may span lines; a snippet that opens by
-continuing a statement from outside it counts as ungated. Gating on a feature
-the crate has on excludes nothing. A line naming `SPDX-SnippetBegin` or
-`LicenseRef-SEL` in any form other than the file headers and snippet markers
-upstream uses fails the check, so a marker cannot pass unseen. A snippet whose
-code sits nested in a block opened before it counts as ungated too.
+`dev_mode` is on in any compiled crate, which a dependency edge can do without
+touching `Dockerfile.itsh`. It then follows each SEL-only file's parent module
+chain, inferred from the directory layout, and accepts a gate only when its
+`cfg` is false for the features of the crate that holds the file, since
+features are per crate. A snippet needs such a gate on every item or statement
+at its own indentation, either above it or leading its line, and a gate may
+span lines; a snippet that opens by continuing a statement from outside it
+counts as ungated. Gating on a feature the crate has on excludes nothing. A
+line naming `SPDX-SnippetBegin` or `LicenseRef-SEL` in any form other than the
+file headers and snippet markers upstream uses fails the check, so a marker
+cannot pass unseen. A snippet whose code sits nested in a block opened before
+it counts as ungated too.
 
 A file pulled in by `include!` or `#[path]` escapes that directory inference, so
 `Dockerfile.itsh` checks the binary itself as well: after the build,
@@ -256,14 +256,13 @@ neither check.
 
 The feature set is upstream's image's without `enterprise`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.
-The runtime stage mirrors the musl stage of upstream's
-`Dockerfile.build`, so the image is a drop-in for
-`stalwartlabs/stalwart:<version>-alpine`: it runs as the `stalwart` user
-(2000), reads `/etc/stalwart/config.json`, keeps its data in
-`/var/lib/stalwart` and has upstream's health check. The 0.16 images ran as root
-with no default arguments; the 1.x layout follows upstream instead, because
-deployments and the migration are written against upstream's image. The gated
-features are inert without a licence key in any case.
+The runtime stage mirrors the musl stage of upstream's `Dockerfile.build`, so
+the image is a drop-in for `stalwartlabs/stalwart:<version>-alpine`: it runs as
+the `stalwart` user (2000), reads `/etc/stalwart/config.json`, keeps its data in
+`/var/lib/stalwart` and has upstream's health check. The 0.16 images ran as
+root with no default arguments; the 1.x layout follows upstream instead,
+because deployments and the migration are written against upstream's image. The
+gated features are inert without a licence key in any case.
 
 Upstream's `Dockerfile` and `Dockerfile.build` are left untouched so they do not
 conflict on rebase. `Dockerfile.itsh` drops the sccache machinery from
@@ -343,8 +342,8 @@ same.
 The recipient failure patch touches `handle_rcpt_to` and `rcpt_error` in
 `crates/smtp/src/inbound/rcpt.rs`, adds `crates/smtp/src/inbound/login_limit.rs`
 and an `origin` field to `SessionData` in `crates/smtp/src/core/mod.rs`, marks
-the JMAP and Exchange submission sessions in `crates/jmap/src/submission/set.rs`
-and `crates/exchange/src/submit.rs`, adds
+the JMAP and Exchange submission sessions in
+`crates/jmap/src/submission/set.rs` and `crates/exchange/src/submit.rs`, adds
 `is_rcpt_fail_limited` next to `is_rcpt_fail2banned` with its own
 `KV_RATE_LIMIT_RCPT_AUTH` prefix in `crates/common/src/lib.rs`, and adds that
 prefix to the rate limiter reset in
