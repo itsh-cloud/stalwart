@@ -23,7 +23,7 @@ use serde::Deserialize;
 use std::{
     borrow::Cow,
     io::{self, Cursor, Read, Seek},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -47,6 +47,8 @@ const OAUTH_CLIENT_ID: &str = "<meta name=\"oauth-client-id\" content=\"\"";
 const OAUTH_SCOPES: &str = "<meta name=\"oauth-scopes\" content=\"\"";
 const APP_MANIFEST: &str = "stalwart-app.json";
 const MAX_APP_MANIFEST_SIZE: u64 = 4 * 1024;
+// Vite's build metadata, not part of the application.
+const VITE_DIR: &str = ".vite";
 
 #[derive(Deserialize)]
 struct AppManifest<'x> {
@@ -85,7 +87,15 @@ pub struct AppRoutes {
     resources: AHashMap<String, Resource<PathBuf>>,
     index_pages: AHashMap<String, Bytes>,
     oauth_client: Option<AppClientTemplate>,
-    _bundle_dir: TempDir,
+    // None for an application served from a directory in place.
+    _bundle_dir: Option<TempDir>,
+}
+
+#[derive(Default)]
+struct DirectoryBundle {
+    resources: AHashMap<String, Resource<PathBuf>>,
+    index: Option<Vec<u8>>,
+    oauth_client: Option<AppClientTemplate>,
 }
 
 #[derive(Clone)]
@@ -374,6 +384,12 @@ impl WebApplicationManager {
         force_refresh: bool,
         sweep_orphans: bool,
     ) -> trc::Result<AppRoutes> {
+        // A directory is served in place, so there is neither a cached bundle
+        // to prefer over it nor a staging directory to unpack into.
+        if let Some(root) = self.directory().await {
+            return self.load_directory(root).await;
+        }
+
         let mut cached = if force_refresh {
             None
         } else {
@@ -401,12 +417,7 @@ impl WebApplicationManager {
         let staging = TempDir::new(self.base_path.join(format!("{:x}-{generation:x}", now())));
         staging.create().await.map_err(unpack_error)?;
 
-        let max_prefix_len = self
-            .prefixes
-            .iter()
-            .map(String::len)
-            .max()
-            .unwrap_or_default();
+        let max_prefix_len = self.max_prefix_len();
         let (resources, index, oauth_client, bundle, is_cached) = loop {
             let is_cached = cached.is_some();
             let bundle = match cached.take() {
@@ -465,25 +476,7 @@ impl WebApplicationManager {
                         index = Some(contents);
                     }
 
-                    let resource = Resource {
-                        content_type: match file_name
-                            .rsplit_once('.')
-                            .map(|(_, ext)| ext)
-                            .unwrap_or_default()
-                        {
-                            "html" => "text/html",
-                            "css" => "text/css",
-                            "wasm" => "application/wasm",
-                            "js" => "application/javascript",
-                            "json" => "application/json",
-                            "png" => "image/png",
-                            "svg" => "image/svg+xml",
-                            "ico" => "image/x-icon",
-                            _ => "application/octet-stream",
-                        }
-                        .into(),
-                        contents: path,
-                    };
+                    let resource = Resource::new(content_type(&file_name), path);
 
                     resources.insert(file_name, resource);
                 }
@@ -554,7 +547,55 @@ impl WebApplicationManager {
                 .map(|index| index_pages(&index, &self.prefixes, &self.index_meta))
                 .unwrap_or_default(),
             oauth_client,
-            _bundle_dir: staging,
+            _bundle_dir: Some(staging),
+        })
+    }
+
+    fn max_prefix_len(&self) -> usize {
+        self.prefixes
+            .iter()
+            .map(String::len)
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// The directory a `file://` resource URL names, if it names one.
+    async fn directory(&self) -> Option<PathBuf> {
+        let root = file_url_path(&self.url)?;
+        tokio::fs::metadata(&root)
+            .await
+            .is_ok_and(|metadata| metadata.is_dir())
+            .then_some(root)
+    }
+
+    async fn load_directory(&self, root: PathBuf) -> trc::Result<AppRoutes> {
+        let url = self.url.clone();
+        let max_prefix_len = self.max_prefix_len();
+        let walk_root = root.clone();
+        let bundle =
+            tokio::task::spawn_blocking(move || walk_directory(&walk_root, &url, max_prefix_len))
+                .await
+                .map_err(|err| {
+                    trc::ResourceEvent::Error
+                        .caused_by(trc::location!())
+                        .reason(err)
+                        .details("Application directory walk panicked")
+                })??;
+
+        trc::event!(
+            Resource(trc::ResourceEvent::ApplicationUnpacked),
+            Url = self.url.clone(),
+            Path = CompactString::from(root.to_string_lossy()),
+        );
+
+        Ok(AppRoutes {
+            resources: bundle.resources,
+            index_pages: bundle
+                .index
+                .map(|index| index_pages(&index, &self.prefixes, &self.index_meta))
+                .unwrap_or_default(),
+            oauth_client: bundle.oauth_client,
+            _bundle_dir: None,
         })
     }
 
@@ -707,11 +748,20 @@ fn verify_manifest<R: Read + Seek>(archive: &mut ZipArchive<R>, url: &str) -> tr
                 .reason(err)
                 .details("Failed to read application manifest")
         })?;
+    check_manifest(&contents, url)
+}
+
+fn check_manifest(contents: &[u8], url: &str) -> trc::Result<()> {
+    let manifest_error = || {
+        trc::ResourceEvent::Error
+            .caused_by(trc::location!())
+            .ctx(Key::Url, url.to_string())
+    };
     if contents.len() as u64 > MAX_APP_MANIFEST_SIZE {
         return Err(manifest_error().details("Application manifest is too large"));
     }
 
-    let manifest = serde_json::from_slice::<AppManifest<'_>>(&contents).map_err(|err| {
+    let manifest = serde_json::from_slice::<AppManifest<'_>>(contents).map_err(|err| {
         manifest_error()
             .reason(err)
             .details("Invalid application manifest")
@@ -745,6 +795,119 @@ fn verify_manifest<R: Read + Seek>(archive: &mut ZipArchive<R>, url: &str) -> tr
             manifest.version
         ))),
         _ => Ok(()),
+    }
+}
+
+/// The path of a `file://` URL without a trailing slash, with which lstat would
+/// follow a symlinked root.
+fn file_url_path(url: &str) -> Option<PathBuf> {
+    url.strip_prefix("file://")
+        .map(|path| Path::new(path).components().collect())
+}
+
+/// Walks an application directory into what an unpacked bundle holds, refusing
+/// symbolic links, special files and any name that is not one plain path
+/// component, so that every file served lies inside root.
+fn walk_directory(root: &Path, url: &str, max_prefix_len: usize) -> trc::Result<DirectoryBundle> {
+    let error = |path: &str| {
+        trc::ResourceEvent::Error
+            .caused_by(trc::location!())
+            .ctx(Key::Url, url.to_string())
+            .ctx(Key::Path, CompactString::from(path))
+    };
+    if !std::fs::symlink_metadata(root)
+        .map_err(unpack_error)?
+        .is_dir()
+    {
+        return Err(error("").details("Application directory is a symbolic link"));
+    }
+
+    let mut bundle = DirectoryBundle::default();
+    let mut manifest = None;
+    let mut client_document = None;
+    let mut pending = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(unpack_error)? {
+            let entry = entry.map_err(unpack_error)?;
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str().filter(|name| {
+                let mut components = Path::new(name).components();
+                matches!(
+                    (components.next(), components.next()),
+                    (Some(Component::Normal(_)), None)
+                )
+            }) else {
+                return Err(error(&prefix).details(format_compact!(
+                    "Application directory holds an unusable file name: {}",
+                    file_name.to_string_lossy()
+                )));
+            };
+            let relative = if prefix.is_empty() {
+                name.to_string()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let path = entry.path();
+            // Does not follow symbolic links.
+            let file_type = entry.file_type().map_err(unpack_error)?;
+
+            if file_type.is_dir() {
+                if relative != VITE_DIR {
+                    pending.push((path, relative));
+                }
+            } else if !file_type.is_file() {
+                return Err(error(&relative)
+                    .details("Application directory holds a symbolic link or special file"));
+            } else if relative == APP_MANIFEST {
+                let mut contents = Vec::new();
+                std::fs::File::open(&path)
+                    .and_then(|file| {
+                        file.take(MAX_APP_MANIFEST_SIZE + 1)
+                            .read_to_end(&mut contents)
+                    })
+                    .map_err(unpack_error)?;
+                manifest = Some(contents);
+            } else if relative == APP_CLIENT_DOCUMENT {
+                client_document = Some(std::fs::read(&path).map_err(unpack_error)?);
+            } else {
+                if relative == INDEX_PAGE {
+                    bundle.index = Some(std::fs::read(&path).map_err(unpack_error)?);
+                }
+                let resource = Resource::new(content_type(&relative), path);
+                bundle.resources.insert(relative, resource);
+            }
+        }
+    }
+
+    let manifest = manifest
+        .ok_or_else(|| error("").details("Application bundle does not contain a manifest"))?;
+    check_manifest(&manifest, url)?;
+    bundle.oauth_client = client_document
+        .map(|document| {
+            AppClientTemplate::parse(&document, max_prefix_len, |path| {
+                bundle.resources.contains_key(path)
+            })
+            .map_err(|err| error(APP_CLIENT_DOCUMENT).details(err))
+        })
+        .transpose()?;
+    Ok(bundle)
+}
+
+fn content_type(file_name: &str) -> &'static str {
+    match file_name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or_default()
+    {
+        "html" => "text/html",
+        "css" => "text/css",
+        "wasm" => "application/wasm",
+        "js" => "application/javascript",
+        "json" => "application/json",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
     }
 }
 
@@ -871,6 +1034,174 @@ fn is_scope_token(scope: &str) -> bool {
         && scope
             .bytes()
             .all(|byte| matches!(byte, 0x21 | 0x23..=0x5B | 0x5D..=0x7E))
+}
+
+#[cfg(test)]
+mod directory_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    const MANIFEST: &str = r#"{"id":"webui","version":"2.1.1","minServerVersion":"1.0.0"}"#;
+    const CLIENT: &str = r#"{"client_name":"Web","logo_uri":"logo.svg","redirect_uris":["oauth/callback"],"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"],"response_types":["code"]}"#;
+    const INDEX: &str =
+        r#"<html><head><base href="/" /><meta name="oauth-client-id" content="" /></head></html>"#;
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "stalwart-app-dir-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(path.join("app")).unwrap();
+            Scratch(path)
+        }
+
+        fn app(&self) -> PathBuf {
+            self.0.join("app")
+        }
+
+        fn write(&self, relative: &str, contents: &str) {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+
+        fn webui(self) -> Self {
+            self.write("app/stalwart-app.json", MANIFEST);
+            self.write("app/oauth-client.json", CLIENT);
+            self.write("app/index.html", INDEX);
+            self.write("app/logo.svg", "<svg/>");
+            self.write("app/assets/index-1a2b.js", "export {};");
+            self.write("app/assets/fonts/inter.woff2", "font");
+            self.write("app/.vite/manifest.json", "{}");
+            self
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn walk(root: &Path) -> trc::Result<DirectoryBundle> {
+        walk_directory(root, "file:///app/", 6)
+    }
+
+    fn refusal(root: &Path) -> String {
+        match walk(root) {
+            Ok(_) => panic!("walk of {} succeeded", root.display()),
+            Err(err) => err
+                .value_as_str(Key::Details)
+                .unwrap_or_default()
+                .to_string(),
+        }
+    }
+
+    #[test]
+    fn walks_a_built_webui() {
+        let scratch = Scratch::new().webui();
+        let bundle = walk(&scratch.app()).unwrap();
+
+        let mut served = bundle
+            .resources
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        served.sort_unstable();
+        assert_eq!(
+            served,
+            [
+                "assets/fonts/inter.woff2",
+                "assets/index-1a2b.js",
+                "index.html",
+                "logo.svg"
+            ]
+        );
+        let script = &bundle.resources["assets/index-1a2b.js"];
+        assert_eq!(script.content_type, "application/javascript");
+        assert_eq!(script.contents, scratch.app().join("assets/index-1a2b.js"));
+        assert_eq!(bundle.index.as_deref(), Some(INDEX.as_bytes()));
+        assert!(bundle.oauth_client.is_some());
+
+        let meta = IndexMeta::new(Some("webui-client"), None);
+        let page = &index_pages(
+            bundle.index.as_deref().unwrap(),
+            &["admin".to_string()],
+            &meta,
+        )["admin"];
+        let page = std::str::from_utf8(page).unwrap();
+        assert!(page.contains(r#"<base href="/admin/""#), "{page}");
+        assert!(
+            page.contains(r#"<meta name="oauth-client-id" content="webui-client""#),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn requires_a_valid_manifest() {
+        let scratch = Scratch::new().webui();
+        std::fs::remove_file(scratch.app().join("stalwart-app.json")).unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "Application bundle does not contain a manifest"
+        );
+
+        scratch.write(
+            "app/stalwart-app.json",
+            r#"{"id":"webui","version":"3.0.0"}"#,
+        );
+        assert!(refusal(&scratch.app()).contains("major version 2 is required"));
+
+        scratch.write(
+            "app/stalwart-app.json",
+            &format!("{MANIFEST}{}", " ".repeat(4096)),
+        );
+        assert_eq!(refusal(&scratch.app()), "Application manifest is too large");
+    }
+
+    #[test]
+    fn checks_the_oauth_client_document() {
+        let scratch = Scratch::new().webui();
+        std::fs::remove_file(scratch.app().join("logo.svg")).unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "oauth-client.json logo_uri does not exist in the bundle"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symbolic_links() {
+        use std::os::unix::fs::symlink;
+
+        let scratch = Scratch::new().webui();
+        scratch.write("outside/secret.txt", "secret");
+        let link = scratch.app().join("assets/secret.txt");
+        symlink("../../outside/secret.txt", &link).unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "Application directory holds a symbolic link or special file"
+        );
+        std::fs::remove_file(&link).unwrap();
+
+        symlink("../../outside", scratch.app().join("assets/outside")).unwrap();
+        assert_eq!(
+            refusal(&scratch.app()),
+            "Application directory holds a symbolic link or special file"
+        );
+        std::fs::remove_file(scratch.app().join("assets/outside")).unwrap();
+        assert!(walk(&scratch.app()).is_ok());
+
+        symlink("app", scratch.0.join("linked")).unwrap();
+        let root = file_url_path(&format!("file://{}/linked/", scratch.0.display())).unwrap();
+        assert_eq!(root, scratch.0.join("linked"));
+        assert_eq!(refusal(&root), "Application directory is a symbolic link");
+    }
 }
 
 #[cfg(all(test, stalwart_tests))]
