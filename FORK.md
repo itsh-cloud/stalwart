@@ -189,7 +189,8 @@ build log records a sha256 over the files of `dist/`. The runtime image gets
 `WebApplicationManager::unpack` in `crates/common/src/manager/application.rs`
 first checks whether a `file://` `resourceUrl` names a directory below
 `/opt/stalwart`, by plain path components only. Any other directory takes the
-zip path and fails there. For one that does, `walk_directory` checks the
+zip path and is never served from the directory. For one that does,
+`walk_directory` checks the
 manifest as in a zip before it reads anything else, then builds the routes an
 unpacked bundle would get: the index gets each prefix's base href and the
 Application's OAuth meta tags, and `oauth-client.json` becomes the client
