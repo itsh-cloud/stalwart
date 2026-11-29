@@ -1,0 +1,67 @@
+Adds the itsh-sel-free-bundle plugin to the vite.config.ts of
+stalwartlabs/webui. It fails the build if a module under a path
+webui/sel-delete.txt lists, or any file naming the SEL identifier without the
+dual license, reaches the bundle. Dockerfile.itsh deletes the listed paths and
+strips the snippets webui/sel-snippets.txt pins before applying this patch.
+
+Written against the commit WEBUI_COMMIT in Dockerfile.itsh names.
+
+diff --git a/vite.config.ts b/vite.config.ts
+index 35e1a85..963d23c 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
+ import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+ import babel from '@rolldown/plugin-babel';
+ import tailwindcss from '@tailwindcss/vite';
++import { readFileSync } from 'fs';
+ import path from 'path';
+ import pkg from './package.json' with { type: 'json' };
+ 
+@@ -29,6 +30,46 @@ export default defineConfig({
+         });
+       },
+     },
++    {
++      // Fails the build if a module under a path SEL_DELETE_LIST names, or any
++      // file naming the SEL identifier without the dual license, reaches the
++      // bundle.
++      name: 'itsh-sel-free-bundle',
++      apply: 'build',
++      generateBundle(_options, bundle) {
++        const dual = 'AGPL-3.0-only OR LicenseRef-SEL';
++        const sel = dual.split(' OR ')[1];
++        const list = process.env.SEL_DELETE_LIST;
++        if (!list) this.error('SEL_DELETE_LIST does not name the deletion list');
++        const deleted = readFileSync(list, 'utf8')
++          .split('\n')
++          .map((line) => line.trim())
++          .filter((line) => line && !line.startsWith('#'))
++          .map((entry) => path.resolve(import.meta.dirname, entry) + (entry.endsWith('/') ? path.sep : ''));
++        if (deleted.length === 0) this.error(`${list} lists no paths`);
++        const removed = (id: string) => deleted.some((entry) => (entry.endsWith(path.sep) ? id.startsWith(entry) : id === entry));
++        let modules = 0;
++        for (const chunk of Object.values(bundle)) {
++          if (chunk.type !== 'chunk') continue;
++          for (const moduleId of chunk.moduleIds) {
++            const id = moduleId.split('?')[0];
++            if (id.startsWith('\0') || !path.isAbsolute(id)) continue;
++            modules++;
++            if (removed(id)) this.error(`${chunk.fileName} bundles ${id}, which the SEL deletion list names`);
++            let text: string;
++            try {
++              text = readFileSync(id, 'utf8');
++            } catch {
++              continue;
++            }
++            if (text.includes(sel) && !text.includes(dual)) {
++              this.error(`${chunk.fileName} bundles ${id}, which is licensed under ${sel} only`);
++            }
++          }
++        }
++        if (modules === 0) this.error('no bundled modules to check');
++      },
++    },
+   ],
+   build: {
+     assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),

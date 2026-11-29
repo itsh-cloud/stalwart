@@ -1,0 +1,6 @@
+# Paths of stalwartlabs/webui licensed under LicenseRef-SEL only, deleted by
+# Dockerfile.itsh before webui/sel.patch applies. A directory ends with "/".
+# The build fails if a listed path is missing at WEBUI_COMMIT.
+src/features/dashboard/
+src/features/tracing/
+src/extensions/pages.sel.ts
