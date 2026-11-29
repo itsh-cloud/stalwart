@@ -4,7 +4,8 @@ webui/sel-delete.txt lists, or any file naming the SEL identifier without the
 dual license, reaches the bundle. Dockerfile.itsh deletes the listed paths and
 strips the snippets webui/sel-snippets.txt pins before applying this patch.
 
-Written against the commit WEBUI_COMMIT in Dockerfile.itsh names.
+Written against the commit WEBUI_COMMIT in Dockerfile.itsh names, after the
+deletions and the strip.
 
 diff --git a/vite.config.ts b/vite.config.ts
 index 35e1a85..963d23c 100644

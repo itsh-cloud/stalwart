@@ -798,7 +798,7 @@ fn check_manifest(contents: &[u8], url: &str) -> trc::Result<()> {
     }
 }
 
-/// The path of a `file://` URL without a trailing slash, with which lstat would
+/// The path of a `file://` URL, without the trailing slash that would make lstat
 /// follow a symlinked root.
 fn file_url_path(url: &str) -> Option<PathBuf> {
     url.strip_prefix("file://")
