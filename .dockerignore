@@ -9,3 +9,8 @@
 !Cargo.lock
 !Cargo.toml
 !.github/scripts/check_dep_info.sh
+!.github/scripts/check_webui_sel.py
+!.github/scripts/strip_webui_sel.py
+!webui/sel-delete.txt
+!webui/sel-snippets.txt
+!webui/sel.patch
