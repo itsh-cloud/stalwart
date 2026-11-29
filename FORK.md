@@ -161,19 +161,14 @@ after a restart. A directory has no cached copy.
 
 The `webui` stage of `Dockerfile.itsh` fetches the tag `v<WEBUI_VERSION>`,
 fails unless it resolves to `WEBUI_COMMIT` and checks out that commit. It then
-deletes the SEL-only paths `webui/sel-delete.txt` lists,
-`src/features/dashboard/`, `src/features/tracing/` and
-`src/extensions/pages.sel.ts`, and fails if one is missing, since upstream may
-have moved that code. `.github/scripts/strip_webui_sel.py` removes the seven
-SEL-only snippets that register or refer to them, in `src/extensions/pages.ts`,
-`src/components/layout/navTree.ts`, `src/pages/AdminPanel.tsx` and
-`src/types/schema.ts`, each from its `SPDX-SnippetBegin` line to its
-`SPDX-SnippetEnd` line. It fails unless the files and counts match
-`webui/sel-snippets.txt`, and on a snippet that does not end, begins inside
-another or ends on its own first line. A reference left behind fails to
-resolve. Neither step edits through a patch, which would have to carry the
-SEL-only text as removed lines; `webui/sel.patch` only adds the
-`itsh-sel-free-bundle` plugin to `vite.config.ts`.
+deletes the SEL-only paths `webui/sel-delete.txt` lists, failing if one is
+missing, since upstream may have moved that code.
+`.github/scripts/strip_webui_sel.py` removes the SEL-only snippets that
+register or refer to them and fails unless the files and counts match
+`webui/sel-snippets.txt`. A reference left behind fails to resolve. Neither
+step edits through a patch, which would have to carry the SEL-only text as
+removed lines; `webui/sel.patch` only adds the `itsh-sel-free-bundle` plugin
+to `vite.config.ts`.
 
 `.github/scripts/check_webui_sel.py` then runs on the result. A file
 naming `LicenseRef-SEL` without the dual license fails it, as does any line of
