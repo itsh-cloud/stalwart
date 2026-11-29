@@ -7,9 +7,9 @@ either in a new release, so the build runs this check on the patched tree
 before it installs anything.
 
 A file naming LicenseRef-SEL anywhere, in any comment style, is SEL-only unless
-it names the dual license. In a dual-licensed file every other line naming
-LicenseRef-SEL marks an SEL-only snippet, or a marker in a form this check does
-not parse, and fails either way.
+it names the dual license. In a dual-licensed file, a line naming
+LicenseRef-SEL outside the dual license identifier marks an SEL-only snippet,
+or a marker in a form this check does not parse, and fails either way.
 
 usage: check_webui_sel.py <webui tree>
 """
