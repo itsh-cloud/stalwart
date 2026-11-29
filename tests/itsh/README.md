@@ -14,10 +14,10 @@ library only. Each prints one line per check and exits non-zero if any fails.
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
 
 `rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
-recipient stage settings, `exchange.py` also turns Exchange on and changes
-`allowDirectoryQueries` in the Sharing settings, `mdn_hooks.py` registers an
-MTA hook for the duration of its run, and every script creates accounts. Use a
-scratch server only.
+recipient stage settings. `exchange.py` also turns Exchange on and changes
+`allowDirectoryQueries` in the Sharing settings. `mdn_hooks.py` registers an
+MTA hook while it runs. Every script creates accounts. Use a scratch server
+only.
 
 ## Start a server
 
@@ -50,9 +50,9 @@ docker run --rm --network container:stalwart-acceptance \
   python:3.13-alpine sh -c 'STALWART_HOST=$(hostname -i) python /t/<script>.py'
 ```
 
-`common.py` lists the environment variables. The defaults match the command
-above and the server's default listeners. A script ends with `PASS` when every
-check holds.
+`common.py` lists the environment variables, and `mdn_hooks.py` also reads
+`HOOK_PORT`. The defaults match the command above and the server's default
+listeners. A script ends with `PASS` when every check holds.
 
 Remove the container and the `etc` and `data` directories afterwards.
 

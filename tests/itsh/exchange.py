@@ -5,7 +5,8 @@ Run it in the server's network namespace, as rcpt_fail_limit.py is, since it
 counts failed recipients the same way. It checks, in order:
 
 1. With the default settings neither EWS nor MAPI is served. Setting
-   `x:Exchange.enable` and reloading serves both, which proves the switch.
+   `x:Exchange.enable` and reloading serves both, so the 404 comes from the
+   switch.
 2. With `allowDirectoryQueries` off, EWS `ResolveNames` and a directory
    `FindPeople` run by one account return nothing for a second account's name
    or address. With it on they find that account, so the queries can match.
