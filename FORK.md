@@ -164,10 +164,9 @@ default), the same rule as CalDAV scheduling, and the tenant check behind it is
 `enterprise` code as well. A multi-tenant deployment keeps
 `allowDirectoryQueries` and `shareFreeBusy` off.
 
-Exchange submissions count against the login, as described above. Exchange
-read receipts are sent by the same code as JMAP `MDN/send`: they run the
-DATA-stage hooks, as described above, but queue without the RCPT stage, so no
-recipient failure counts for them.
+Exchange submissions count against the login, and Exchange read receipts run
+the DATA-stage hooks, both as described above. Read receipts queue without the
+RCPT stage, so no recipient failure counts for them.
 
 `tests/itsh/exchange.py` checks that neither EWS nor MAPI is served by default
 and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and

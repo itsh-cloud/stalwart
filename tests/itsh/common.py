@@ -75,8 +75,8 @@ def post_json(path: str, payload: object, *, auth: str | None = None) -> tuple[i
         return status, body.decode(errors="replace")
 
 
-def jmap(method: str, args: dict, *, auth: str = ADMIN) -> dict:
-    status, body = post_json("/jmap", {"using": USING, "methodCalls": [[method, args, "0"]]},
+def jmap(method: str, args: dict, *, auth: str = ADMIN, using: list[str] = USING) -> dict:
+    status, body = post_json("/jmap", {"using": using, "methodCalls": [[method, args, "0"]]},
                              auth=auth)
     if status != 200 or not isinstance(body, dict):
         sys.exit(f"{method}: HTTP {status}: {body}")

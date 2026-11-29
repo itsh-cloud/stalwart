@@ -61,15 +61,7 @@ class Account:
         self.id = json.loads(session)["primaryAccounts"]["urn:ietf:params:jmap:mail"]
 
     def call(self, method: str, args: dict) -> dict:
-        status, body = common.post_json("/jmap", {
-            "using": USING, "methodCalls": [[method, {"accountId": self.id, **args}, "0"]]},
-            auth=self.auth)
-        if status != 200 or not isinstance(body, dict):
-            raise SystemExit(f"{method}: HTTP {status}: {body}")
-        name, result, _ = body["methodResponses"][0]
-        if name == "error":
-            raise SystemExit(f"{method}: {result}")
-        return result
+        return common.jmap(method, {"accountId": self.id, **args}, auth=self.auth, using=USING)
 
     def identity(self) -> str:
         found = [i["id"] for i in self.call("Identity/get", {})["list"]
@@ -150,8 +142,8 @@ def main() -> None:
             to = [a.get("address") for a in envelope.get("to", [])]
             check(to == [sender.address.lower()],
                   f"the hook sees the receipt's recipient: {to}")
-            check(seen[0].get("context", {}).get("stage") == "data",
-                  f"the hook runs at the DATA stage: {seen[0].get('context', {}).get('stage')}")
+            stage = seen[0].get("context", {}).get("stage")
+            check(stage == "data", f"the hook runs at the DATA stage: {stage}")
         check(delivered(sender, 1, 15), "the accepted receipt is delivered")
 
         # 2. The hook rejects: the receipt is not sent and not delivered.

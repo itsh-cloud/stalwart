@@ -44,7 +44,6 @@ impl<T: SessionStream> Session<T> {
             .run_mta_hooks(Stage::Data, Some(&message), Some(queue_id))
             .await
         {
-            Ok(modifications) if modifications.is_empty() => MdnHookVerdict::Queue(None),
             Ok(modifications) => {
                 let changes_sender = modifications
                     .iter()

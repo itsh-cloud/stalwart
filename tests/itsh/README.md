@@ -14,9 +14,10 @@ library only. Each prints one line per check and exits non-zero if any fails.
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
 
 `rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
-recipient stage settings, `exchange.py` also turns Exchange on,
-`mdn_hooks.py` registers an MTA hook for the duration of its run, and every
-script creates accounts. Use a scratch server only.
+recipient stage settings, `exchange.py` also turns Exchange on and changes
+`allowDirectoryQueries` in the Sharing settings, `mdn_hooks.py` registers an
+MTA hook for the duration of its run, and every script creates accounts. Use a
+scratch server only.
 
 ## Start a server
 
