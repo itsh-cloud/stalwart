@@ -180,7 +180,8 @@ impl MailboxWriter<'_> {
         })
     }
 
-    // Sharing a new mailbox takes the share right on its parent.
+    /// Sharing a new mailbox and giving any mailbox a role need the share right.
+    /// For a new mailbox it is the parent's.
     pub(super) fn check_share_right(
         &self,
         patch: &MailboxPatch,
@@ -196,6 +197,12 @@ impl MailboxWriter<'_> {
             return Err(SetError::forbidden().with_description(
                 "You are not allowed to change the permissions of this mailbox.",
             ));
+        }
+        let current_role = current.map_or(SpecialUse::None, |current| current.mailbox.inner.role());
+        if patch.mailbox.role() != current_role {
+            return Err(SetError::forbidden()
+                .with_property(MailboxProperty::Role)
+                .with_description("You are not allowed to change the role of this mailbox."));
         }
         Ok(())
     }

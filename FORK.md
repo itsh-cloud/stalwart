@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries five behavioural patches plus build changes. Everything else is
+and carries six behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.3.2**. Branch: **`itsh/v1.3.2`**.
@@ -181,6 +181,24 @@ members of a group account and holders of `impersonate` are not affected.
 `tests/itsh/mailbox_sharing.py` checks the refusal, also below a parent created
 in the same request, and that a child without permissions, a sharee with the
 share right and the owner still work.
+
+## The mailbox role patch
+
+Giving a mailbox in another account a role needs the share right: on the mailbox
+itself for a `Mailbox/set` update (`crates/jmap/src/mailbox/set/`) and for
+IMAP `SETMETADATA` of `/private/specialuse`
+(`crates/imap/src/op/metadata/set.rs`), on the parent for a `Mailbox/set` create
+and for IMAP `CREATE` with `USE` (`crates/imap/src/op/create.rs`). The other
+rights each operation needs still apply.
+
+A `Mailbox/set` update that repeats the current role is not a change and passes.
+
+### Accepting the change
+
+`tests/itsh/mailbox_role.py` checks the refusals over JMAP and IMAP, each with a
+role of its own, that a taken role gets the same answer, that renaming and
+creating without a role still work, and that the owner and a sharee with the
+share right may set a role.
 
 ## The credential limits patch
 
@@ -551,7 +569,7 @@ The recipient failure patch touches `handle_rcpt_to` and `rcpt_error` in
 `crates/smtp/src/inbound/rcpt.rs`, adds `crates/smtp/src/inbound/login_limit.rs`
 and an `origin` field to `SessionData` in `crates/smtp/src/core/mod.rs`, marks
 the JMAP and Exchange submission sessions in
-`crates/jmap/src/submission/set.rs` and `crates/exchange/src/submit.rs`, adds
+`crates/jmap/src/submission/set/queue.rs` and `crates/exchange/src/submit.rs`, adds
 `is_rcpt_fail_limited` next to `is_rcpt_fail2banned` with its own
 `KV_RATE_LIMIT_RCPT_AUTH` prefix in `crates/common/src/lib.rs`, and adds that
 prefix to the rate limiter reset in
@@ -572,8 +590,12 @@ queues without `queue_message` and is still the only sender of read receipts.
 Drop the patch once upstream runs the hooks for read receipts itself.
 
 The mailbox sharing patch is `check_share_right` in
-`crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in `writer.rs`. After a rebase, check whether it is still
-needed.
+`crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in `writer.rs`.
+After a rebase, check whether it is still needed. The mailbox role patch adds a
+second check there, one in `validate_mailbox_create` in
+`crates/imap/src/op/create.rs` and the share right in `ROLE_RIGHTS` in
+`crates/imap/src/op/metadata/set.rs`. After rebasing, check that every caller of
+`Mailbox::set_role` and `with_role` keeps the rule.
 
 The credential limits patch sits in `secondary_credentials` and
 `update_credential` in `crates/jmap/src/registry/mapping/account/secondary.rs`

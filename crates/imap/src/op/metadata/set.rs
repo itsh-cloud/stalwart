@@ -47,7 +47,7 @@ use types::{
 const SHARED_WRITE_RIGHTS: [Acl; 1] = [Acl::ModifyMetadata];
 const SHARED_ACCESS_RIGHTS: [Acl; 4] =
     [Acl::ReadItems, Acl::ModifyItems, Acl::AddItems, Acl::Submit];
-const ROLE_RIGHTS: [Acl; 1] = [Acl::Modify];
+const ROLE_RIGHTS: [Acl; 2] = [Acl::Modify, Acl::Share];
 const MODIFIED_ELSEWHERE: &str = "Metadata was modified by another process.";
 
 impl<T: SessionStream> SessionData<T> {

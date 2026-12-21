@@ -344,6 +344,17 @@ impl<T: SessionStream> SessionData<T> {
                     .details("You are not allowed to create sub mailboxes under this mailbox.")
                     .code(ResponseCode::NoPerm));
             }
+            // A role needs the share right, as in Mailbox/set
+            if mailbox_role.is_some()
+                && !self
+                    .check_mailbox_acl(None, account_id, parent_mailbox_id, Acl::Share)
+                    .await?
+            {
+                return Err(trc::ImapEvent::Error
+                    .into_err()
+                    .details("You are not allowed to set the special use of this mailbox.")
+                    .code(ResponseCode::NoPerm));
+            }
         } else if self.account_id != account_id
             && !self
                 .refresh_access_token()
