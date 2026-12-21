@@ -9,6 +9,7 @@ library only. Each prints one line per check and exits non-zero if any fails.
 |--------|--------|
 | `exchange.py` | Exchange is off by default; when on, its address book follows `allowDirectoryQueries` and its submissions count against the login |
 | `header_search.py` | `SEARCH HEADER Message-ID` matches the whole value, not any one token |
+| `mailbox_sharing.py` | a sharee needs the share right to set permissions on a mailbox it creates |
 | `mdn_hooks.py` | read receipts sent with `MDN/send` or over EWS run the DATA-stage MTA hooks |
 | `oauth_scoped_credentials.py` | an app password or API key cannot authorize an OAuth client |
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |

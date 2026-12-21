@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries three behavioural patches plus build changes. Everything else is
+and carries four behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.3.2**. Branch: **`itsh/v1.3.2`**.
@@ -165,6 +165,22 @@ rejecting hook must stop the receipt, and `MDN/send` must report it in
 last to its own receipt only. The hook must also see and be able to stop the
 receipt EWS sends when a message is marked as read. It fails on stock 1.3.2,
 where the hook sees no receipt.
+
+## The mailbox sharing patch
+
+`Mailbox/set` (`crates/jmap/src/mailbox/set/`) refuses permissions on a new
+mailbox in another account unless the creator has the share right on its parent.
+
+Without the share right a new mailbox is created without permissions, as IMAP
+`CREATE` does. A parent created in the same request counts as one without the
+share right, so sharing nested new mailboxes takes separate requests. The owner,
+members of a group account and holders of `impersonate` are not affected.
+
+### Accepting the change
+
+`tests/itsh/mailbox_sharing.py` checks the refusal, also below a parent created
+in the same request, and that a child without permissions, a sharee with the
+share right and the owner still work.
 
 ## The WebUI from source
 
@@ -532,6 +548,10 @@ The read receipt hook patch adds `crates/smtp/src/reporting/mdn_hooks.rs` and
 calls it from `MdnSender::send`. After rebasing, check that `MdnSender` still
 queues without `queue_message` and is still the only sender of read receipts.
 Drop the patch once upstream runs the hooks for read receipts itself.
+
+The mailbox sharing patch is `check_share_right` in
+`crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in `writer.rs`. After a rebase, check whether it is still
+needed.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.

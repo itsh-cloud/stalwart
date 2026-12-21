@@ -334,6 +334,7 @@ impl MailboxWriter<'_> {
     ) -> Result<PreparedMailbox, SetError<MailboxProperty>> {
         let patch = self.parse(object, current, response)?;
         let new_level = self.check_parent(patch.parent, current)?;
+        self.check_share_right(&patch, current)?;
         let new_role = self.check_role(&patch, current)?;
         let name_claim = self.claim_name(&patch, current)?;
         self.check_sharing(&patch, current).await?;

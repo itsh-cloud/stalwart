@@ -94,6 +94,19 @@ def create(object_type: str, value: dict, *, auth: str = ADMIN, **args) -> dict:
     return result["created"]["new"]
 
 
+def set_error(result: dict, kind: str, key: str) -> str:
+    """The error type a /set call reports for key under kind, or "" for none."""
+    return ((result.get(kind) or {}).get(key) or {}).get("type", "")
+
+
+def account_id(auth: str) -> str:
+    """The id of the account auth signs in to."""
+    status, body = http("GET", "/jmap/session", auth=auth)
+    if status != 200:
+        sys.exit(f"/jmap/session: HTTP {status}: {body!r}")
+    return json.loads(body)["primaryAccounts"]["urn:ietf:params:jmap:mail"]
+
+
 def update_singleton(object_type: str, patch: dict) -> None:
     result = jmap(f"x:{object_type}/set", {"update": {"singleton": patch}})
     if "singleton" not in (result.get("updated") or {}):

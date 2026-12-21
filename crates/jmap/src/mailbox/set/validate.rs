@@ -161,6 +161,45 @@ impl MailboxWriter<'_> {
         Err(invalid_parent(TOO_DEEP))
     }
 
+    /// The rights the changes are made with: on the mailbox itself, or for a new
+    /// one on its parent. None for a member of the account. A parent created in
+    /// this request grants none.
+    fn actor_rights(&self, parent: ParentRef, current: Option<&Current>) -> Option<Bitmap<Acl>> {
+        self.is_shared.then(|| match current {
+            Some(current) => current
+                .mailbox
+                .inner
+                .acls
+                .as_slice()
+                .effective_acl(self.access_token),
+            None => parent
+                .document_id()
+                .and_then(|parent_id| self.cache.mailbox_by_id(&parent_id))
+                .map(|parent| parent.acls.as_slice().effective_acl(self.access_token))
+                .unwrap_or_default(),
+        })
+    }
+
+    // Sharing a new mailbox takes the share right on its parent.
+    pub(super) fn check_share_right(
+        &self,
+        patch: &MailboxPatch,
+        current: Option<&Current>,
+    ) -> Result<(), SetError<MailboxProperty>> {
+        if self
+            .actor_rights(patch.parent, current)
+            .is_none_or(|rights| rights.contains(Acl::Share))
+        {
+            return Ok(());
+        }
+        if patch.has_acl_changes && !patch.mailbox.acls.is_empty() {
+            return Err(SetError::forbidden().with_description(
+                "You are not allowed to change the permissions of this mailbox.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn check_role(
         &self,
         patch: &MailboxPatch,
@@ -253,22 +292,13 @@ impl MailboxWriter<'_> {
         let current_acls = current.map_or(&[] as &[AclGrant], |current| {
             current.mailbox.inner.acls.as_slice()
         });
-        let actor = self.is_shared.then(|| match current {
-            Some(_) => current_acls.effective_acl(self.access_token),
-            None => patch
-                .parent
-                .document_id()
-                .and_then(|parent_id| self.cache.mailbox_by_id(&parent_id))
-                .map(|parent| parent.acls.as_slice().effective_acl(self.access_token))
-                .unwrap_or_default(),
-        });
         self.server
             .validate_sharing::<mailbox::Mailbox, _>(
                 self.access_token,
                 ShareUpdate {
                     collection: Collection::Mailbox,
                     owner_id: self.account_id,
-                    actor,
+                    actor: self.actor_rights(patch.parent, current),
                     current: current_acls,
                     max_shares: self.server.core.groupware.max_shares_per_item,
                 },
