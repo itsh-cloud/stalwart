@@ -7,6 +7,7 @@ library only. Each prints one line per check and exits non-zero if any fails.
 
 | Script | Checks |
 |--------|--------|
+| `credential_limits.py` | an app password or API key cannot manage its own account's credentials, while an administrator's API key manages other accounts |
 | `exchange.py` | Exchange is off by default; when on, its address book follows `allowDirectoryQueries` and its submissions count against the login |
 | `header_search.py` | `SEARCH HEADER Message-ID` matches the whole value, not any one token |
 | `mailbox_sharing.py` | a sharee needs the share right to set permissions on a mailbox it creates |

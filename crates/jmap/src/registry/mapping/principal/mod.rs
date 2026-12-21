@@ -86,6 +86,22 @@ impl PrepareObject for Account {
             .server
             .validate_account(cx.access_token, self, update)
             .await?;
+        // Compared after validation, which puts masked secrets back.
+        if let (Account::User(user), Some(Account::User(old))) = (&*self, old)
+            && cx.access_token.is_secondary_credential()
+            && cx
+                .target
+                .id()
+                .is_some_and(|id| cx.access_token.is_account_id(id.document_id()))
+            && user.credentials != old.credentials
+        {
+            return Err(SetError::forbidden()
+                .with_description(concat!(
+                    "An app password or API key cannot change the ",
+                    "credentials of its own account."
+                ))
+                .into());
+        }
         if let Account::User(user) = self
             && !matches!(
                 old,

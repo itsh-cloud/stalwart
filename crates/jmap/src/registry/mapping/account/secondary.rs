@@ -150,11 +150,23 @@ impl GrantCredential for AccessToken {
 }
 
 impl RegistrySetResponse<'_> {
+    // An app password or API key cannot create credentials for its own account
+    // or change their limits. Administrators manage other accounts with API keys.
+    fn is_own_secondary(&self) -> bool {
+        self.access_token.is_secondary_credential()
+            && self.access_token.is_account_id(self.account_id)
+    }
+
     pub(super) async fn secondary_credentials(
         &mut self,
         kind: SecondaryKind,
         account: &mut UserAccount,
     ) -> trc::Result<()> {
+        if self.is_own_secondary() {
+            self.fail_all_create(
+                "An app password or API key cannot create credentials for its own account.",
+            );
+        }
         if !self.create.is_empty() || !self.update.is_empty() {
             let owner_permissions = if self.account_id != self.access_token.account_id() {
                 Cow::Owned(self.server.user_account_permissions(account).await?)
@@ -279,6 +291,16 @@ impl RegistrySetResponse<'_> {
         if changed.secret != credential.secret {
             return Err(SetError::forbidden()
                 .with_description("Cannot change the value of an app password or API key."));
+        }
+        if self.is_own_secondary()
+            && (changed.expires_at != credential.expires_at
+                || changed.allowed_ips != credential.allowed_ips
+                || changed.permissions != credential.permissions)
+        {
+            return Err(SetError::forbidden().with_description(concat!(
+                "An app password or API key cannot change the expiry, allowed ",
+                "IPs or permissions of its own account's credentials."
+            )));
         }
         if changed.permissions != credential.permissions {
             self.access_token

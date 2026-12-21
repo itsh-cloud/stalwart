@@ -55,7 +55,8 @@ def http(method: str, path: str, body: bytes | None = None, *,
          auth: str | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
     request = urllib.request.Request(URL + path, data=body, method=method)
     if auth is not None:
-        request.add_header("Authorization",
+        # An API key signs in as a bearer token, everything else as user:password.
+        request.add_header("Authorization", auth if auth.startswith("Bearer ") else
                            "Basic " + base64.b64encode(auth.encode()).decode())
     for name, value in (headers or {}).items():
         request.add_header(name, value)

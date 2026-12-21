@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries four behavioural patches plus build changes. Everything else is
+and carries five behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.3.2**. Branch: **`itsh/v1.3.2`**.
@@ -181,6 +181,28 @@ members of a group account and holders of `impersonate` are not affected.
 `tests/itsh/mailbox_sharing.py` checks the refusal, also below a parent created
 in the same request, and that a child without permissions, a sharee with the
 share right and the owner still work.
+
+## The credential limits patch
+
+A session signed in with an app password or API key cannot manage the
+credentials of its own account:
+
+- `x:AppPassword/set` and `x:ApiKey/set`
+  (`crates/jmap/src/registry/mapping/account/secondary.rs`) refuse to create
+  one, and to change `expiresAt`, `allowedIps` or `permissions` of one, in
+  either direction.
+- `x:Account/set` (`crates/jmap/src/registry/mapping/principal/mod.rs`) refuses
+  any change to them.
+
+Changing a description and revoking a credential stay allowed. A session signed
+in with a password, a passkey or OAuth is not affected.
+
+### Accepting the change
+
+`tests/itsh/credential_limits.py` checks each refusal for an app password and
+an API key, that the password still may, and that an administrator's API key
+creates, changes and revokes both kinds for another account and sets its
+password.
 
 ## The WebUI from source
 
@@ -552,6 +574,12 @@ Drop the patch once upstream runs the hooks for read receipts itself.
 The mailbox sharing patch is `check_share_right` in
 `crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in `writer.rs`. After a rebase, check whether it is still
 needed.
+
+The credential limits patch sits in `secondary_credentials` and
+`update_credential` in `crates/jmap/src/registry/mapping/account/secondary.rs`
+and in `Account`'s `prepare` in `crates/jmap/src/registry/mapping/principal/mod.rs`.
+After rebasing, check that every method that creates or changes a credential
+keeps the rule.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.
