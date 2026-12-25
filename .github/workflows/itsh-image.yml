@@ -1,7 +1,7 @@
 name: ITSH image
 
 # Builds the patched Community Edition image and publishes it to GHCR.
-# Triggered by tags of the form v<upstream>-itsh.<n>, e.g. v1.1.1-itsh.1.
+# Triggered by tags of the form v<upstream>-itsh.<n>, e.g. v1.3.2-itsh.1.
 
 on:
   push:
