@@ -11,10 +11,12 @@ set -eu
 deps=${1:?usage: check_dep_info.sh <dep-info file>}
 
 # A file naming LicenseRef-SEL anywhere, in any comment style or line ending,
-# is SEL-only unless it names the dual license: snippets inside dual-licensed
-# files carry the SEL identifier too.
+# is SEL-only unless it names the dual license or its first license identifier is
+# the AGPL alone: snippets inside such files carry the SEL identifier too, and
+# check_sel_gating.py holds those to a gate.
 SEL='LicenseRef-SEL'
 DUAL='AGPL-3.0-only OR LicenseRef-SEL'
+AGPL=' * SPDX-License-Identifier: AGPL-3.0-only'
 
 die() { echo "$*" >&2; exit 1; }
 
@@ -28,7 +30,8 @@ set -f
 for input in $inputs; do
     [ -f "$input" ] || die "dep-info lists a path that is not a file: $input"
     count=$((count + 1))
-    if grep -qF "$SEL" "$input" && ! grep -qF "$DUAL" "$input"; then
+    if grep -qF "$SEL" "$input" && ! grep -qF "$DUAL" "$input" &&
+        [ "$(grep -m1 -F 'SPDX-License-Identifier:' "$input")" != "$AGPL" ]; then
         echo "SEL-only input compiled into the image: $input" >&2
         found=1
     fi

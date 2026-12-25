@@ -60,6 +60,8 @@ cat > "$SRC/dual.rs" <<'EOF'
 pub fn sel() {}
 // SPDX-SnippetEnd
 EOF
+{ cat "$SRC/agpl.rs"; printf '\n// SPDX-SnippetBegin\n// SPDX-License-Identifier: LicenseRef-SEL\n#[cfg(feature = "enterprise")]\npub fn sel() {}\n// SPDX-SnippetEnd\n'; } > "$SRC/agpl_snippet.rs"
+{ cat "$SRC/included.rs"; printf '\n// SPDX-SnippetBegin\n * SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-SnippetEnd\n'; } > "$SRC/agpl_later.rs"
 printf '\037\213\010\000\000\000\000\000\000\003\001\000\377SPDX\000' > "$SRC/data.gz"
 
 # --- SEL-only inputs fail
@@ -77,6 +79,8 @@ deps "$SRC/line_comment.rs"
 expect "SEL header in a //-comment" 1 "$SRC/line_comment.rs"
 deps "$SRC/one_line.rs"
 expect "SEL header in a one-line block comment" 1 "$SRC/one_line.rs"
+deps "$SRC/agpl_later.rs"
+expect "SEL-only file naming the AGPL below its header" 1 "$SRC/agpl_later.rs"
 deps "$SRC/[s]el.rs"
 expect "SEL-only input whose name holds glob characters" 1 "$SRC/[s]el.rs"
 
@@ -91,8 +95,8 @@ deps "$SRC/agpl.rs" "$SRC/gone.rs"
 expect "dep-info that lists a missing input" 1 "$SRC/gone.rs"
 
 # --- the inputs of a clean build pass
-deps "$SRC/dual.rs" "$SRC/agpl.rs" "$SRC/no_header.rs" "$SRC/data.gz"
-expect "dual-licensed, AGPL-only, headerless and binary inputs" 0 "4 inputs, none SEL-only"
+deps "$SRC/dual.rs" "$SRC/agpl.rs" "$SRC/agpl_snippet.rs" "$SRC/no_header.rs" "$SRC/data.gz"
+expect "dual-licensed, AGPL-only, headerless and binary inputs" 0 "5 inputs, none SEL-only"
 
 echo "failures: $fails"
 [ "$fails" -eq 0 ]

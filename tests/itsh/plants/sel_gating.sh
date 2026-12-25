@@ -14,6 +14,7 @@ fails=0
 SEL_HDR='// SPDX-FileCopyrightText: 2020 Stalwart Labs LLC <hello@stalw.art>
 // SPDX-License-Identifier: LicenseRef-SEL'
 DUAL_FILE=crates/common/src/auth/mod.rs
+AGPL_FILE=crates/exchange/src/access.rs
 
 fresh() {
   rm -rf "$WORK"
@@ -54,6 +55,9 @@ expect "SEL-only file gated on any(enterprise, redis)" 1 "crates/common/src/plan
 fresh; sel_file '#[cfg(feature = "enterprise")]'
 expect "SEL-only file gated on enterprise" 0 "$PASS"
 
+fresh; sel_file ""; printf '\n// SPDX-SnippetBegin\n// SPDX-License-Identifier: AGPL-3.0-only\npub fn planted_agpl() {}\n// SPDX-SnippetEnd\n' >> "$WORK/crates/common/src/planted.rs"
+expect "ungated SEL-only file holding an AGPL snippet" 1 "crates/common/src/planted.rs"
+
 # --- snippets
 fresh; snippet 'pub fn planted() {}'
 expect "ungated snippet" 1 "$DUAL_FILE:"
@@ -93,6 +97,14 @@ Planted::A
 | Planted::B => planted(),
 Planted::C => planted(),'
 expect "gated match arm followed by an ungated one" 1 "$DUAL_FILE:"
+
+# --- snippets in a file whose header names the AGPL alone
+grep -qxF ' * SPDX-License-Identifier: AGPL-3.0-only' "$ROOT/$AGPL_FILE" || echo "PLANT FAILED: $AGPL_FILE is not AGPL-only"
+fresh; snippet 'pub fn planted() {}' "$AGPL_FILE"
+expect "ungated snippet in an AGPL-only file" 1 "$AGPL_FILE:"
+fresh; snippet '#[cfg(feature = "enterprise")]
+pub fn planted() {}' "$AGPL_FILE"
+expect "gated snippet in an AGPL-only file" 0 "$PASS"
 
 # --- a snippet that opens by continuing a statement begun outside it
 fresh; snippet '.planted()

@@ -12,13 +12,14 @@ declaration, or that of any module above it in its real parent chain, carries a
 `#[cfg(...)]` that is false for this build. Gating on a feature we DO enable
 (for example `postgres`) excludes nothing and is treated as ungated.
 
-SEL-only snippets (SPDX-SnippetBegin/End) inside dual-licensed files are held
-to the same rule: every item or statement at the snippet's own indentation needs
-such a cfg among the attributes directly above it or leading its line. Match
-arm alternatives and operators that open a line continue the item above. For
-the first item those attributes may sit above the SnippetBegin marker, so a gate
-can be added without editing the SEL-licensed text. A snippet that only
-continues a statement begun outside it cannot be gated and fails.
+SEL-only snippets (SPDX-SnippetBegin/End) inside files whose header names the
+AGPL, alone or in the dual license, are held to the same rule: every item or
+statement at the snippet's own indentation needs such a cfg among the attributes
+directly above it or leading its line. Match arm alternatives and operators that
+open a line continue the item above. For the first item those attributes may sit
+above the SnippetBegin marker, so a gate can be added without editing the
+SEL-licensed text. A snippet that only continues a statement begun outside it
+cannot be gated and fails.
 
 Cargo features are per crate, so every gate is evaluated against the features
 `cargo tree` resolves for the crate that owns the file, and the check fails
@@ -48,6 +49,8 @@ import sys
 
 SEL = "SPDX-License-Identifier: LicenseRef-SEL"
 DUAL = "AGPL-3.0-only OR LicenseRef-SEL"
+# File headers that let a file be compiled; only its snippets can be SEL-only.
+AGPL_HEADERS = ("* SPDX-License-Identifier: AGPL-3.0-only", f"* SPDX-License-Identifier: {DUAL}")
 
 # Dockerfile.itsh builds the stalwart crate --no-default-features with these.
 IMAGE_FEATURES = set(re.search(
@@ -87,7 +90,7 @@ PACKAGE_RE = re.compile(r"^\S+ v\S+(?: \(proc-macro\))? \((/[^)]+)\)(?: \(\*\))?
 MARKERS = ("SPDX-SnippetBegin", "LicenseRef-SEL")
 SNIPPET_BEGIN = "// SPDX-SnippetBegin"
 SNIPPET_LICENSE = "// SPDX-License-Identifier: LicenseRef-SEL"
-HEADER_LICENSES = (f"* {SEL}", f"* SPDX-License-Identifier: {DUAL}")
+HEADER_LICENSES = (f"* {SEL}", *AGPL_HEADERS)
 
 # Features of each compiled crate directory, one set per resolved instance.
 CrateFeatures = dict[pathlib.Path, list[frozenset[str]]]
@@ -262,6 +265,14 @@ def split_attribute(text: str) -> tuple[str, str] | None:
     return None
 
 
+def has_agpl_header(text: str) -> bool:
+    """True if the leading block comment licenses the file under the AGPL."""
+    if not text.startswith("/*"):
+        return False
+    header = text.partition("*/")[0].splitlines()
+    return any(line.strip() in AGPL_HEADERS for line in header)
+
+
 def unrecognised_markers(text: str) -> list[int]:
     """Line numbers of marker lines in a form the check does not parse."""
     lines = text.splitlines()
@@ -381,7 +392,7 @@ def main() -> int:
         unrecognised.extend(f"{path}:{n}" for n in unrecognised_markers(text))
         if SEL not in text:
             continue
-        if DUAL not in text:
+        if not has_agpl_header(text):
             checked += 1
             found = [str(path)]
         else:
