@@ -13,9 +13,11 @@ counts failed recipients the same way. It checks, in order:
 3. Failed recipients of EWS submissions (`CreateItem` with
    `MessageDisposition="SendOnly"`) count against the login, which is then
    refused over EWS and SMTP alike, and no IP is banned.
+4. An EWS submission to a valid and some unknown recipients is sent to the
+   valid one, and its failures count as well.
 
-Checks 1 and 2 cover upstream behaviour and pass on stock 1.2.1 as well;
-check 3 fails there.
+Checks 1 and 2 cover upstream behaviour and pass on stock 1.3.2 as well;
+checks 3 and 4 fail there.
 """
 
 from __future__ import annotations
@@ -159,6 +161,18 @@ def main() -> None:
     check(codes == [451], f"same login over SMTP after the EWS failures: {codes}, want [451]")
     check(not rcpt.blocked_ips(), "no IP is banned for the EWS failures")
     check(rcpt.greets(), "the client IP still gets a greeting")
+
+    # 4. A submission that is sent despite unknown recipients counts them.
+    partial = common.new_account(DOMAIN, "ews-d")
+    status, body = send(partial, [first] + rcpt.missing(RATE))
+    check(response_classes(body) == ["Success"],
+          f"EWS submission to a valid and {RATE} unknown recipients: "
+          f"HTTP {status}, {response_classes(body)}, want Success")
+    status, body = send(partial, [first] + rcpt.missing(1))
+    check(response_classes(body) == ["Error"],
+          f"the next one goes over the limit and is refused: {response_classes(body)}, want Error")
+    codes = rcpt.rcpt_codes([first], partial)
+    check(codes == [451], f"same login over SMTP after the partial submissions: {codes}, want [451]")
 
     rcpt.unblock_all()
     common.finish()
