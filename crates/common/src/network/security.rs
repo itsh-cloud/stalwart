@@ -272,7 +272,7 @@ impl Server {
     }
 
     // Authenticated sessions count failed recipients per login instead, under a
-    // prefix of their own, as KV_RATE_LIMIT_RCPT keys derive from client input.
+    // prefix of their own, apart from the IP counters of KV_RATE_LIMIT_RCPT.
     pub async fn is_rcpt_fail_limited(&self, login: &str, count: bool) -> trc::Result<bool> {
         match &self.core.network.security.rcpt_fail_rate {
             Some(rate) => is_login_rcpt_limited(self.in_memory_store(), rate, login, count).await,
@@ -791,9 +791,9 @@ mod rcpt_auth_tests {
     }
 
     #[tokio::test]
-    async fn rcpt_login_counter_is_apart_from_client_keys() {
-        // The unauthenticated counters are keyed by recipient, which the client
-        // chooses, so a recipient spelling the login or its key must not count.
+    async fn rcpt_login_counter_is_apart_from_the_ip_counters() {
+        // Nothing counted under the IP counters' prefix may reach a login, not
+        // even a key that spells the login or its hash.
         let (store, rate) = setup();
         let hashed = blake3::hash(LOGIN.as_bytes());
         for key in [LOGIN.as_bytes(), hashed.as_bytes().as_slice()] {
