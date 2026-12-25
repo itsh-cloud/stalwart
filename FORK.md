@@ -4,11 +4,12 @@ This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlab
 and carries three behavioural patches plus build changes. Everything else is
 upstream.
 
-Base: **v1.2.1**. Branch: **`itsh/v1.2.1`**.
+Base: **v1.3.2**. Branch: **`itsh/v1.3.2`**.
 
-Previous bases: v1.1.1 on `itsh/v1.1.1`, v0.16.27 on `itsh/v0.16.27`, v0.16.26
-on `itsh/v0.16.26`, v0.16.25 on `itsh/v0.16.25`, v0.16.19 on `itsh/v0.16.19` and
-v0.15.5 on `itsh/v0.15.5`, kept for the rollback images.
+Previous bases: v1.2.1 on `itsh/v1.2.1`, v1.1.1 on `itsh/v1.1.1`, v0.16.27 on
+`itsh/v0.16.27`, v0.16.26 on `itsh/v0.16.26`, v0.16.25 on `itsh/v0.16.25`,
+v0.16.19 on `itsh/v0.16.19` and v0.15.5 on `itsh/v0.15.5`, kept for the rollback
+images.
 
 1.0.0 changed the database layout, so a 0.16 store does not open on this build.
 Upstream's `stalwart-migrate` copies a 0.16.27 store into a new one. Use its
@@ -39,16 +40,15 @@ code): a network client, a user's JMAP or Exchange submission, or a message the
 server sends on its own, such as an iMIP reply or an alarm, which never counts.
 
 The counter is keyed by a hash of the login under its own prefix,
-`KV_RATE_LIMIT_RCPT_AUTH` (200). The unauthenticated counters' keys derive from
-recipients the client chooses, so a shared prefix would let an unauthenticated
-sender add to a login's count.
+`KV_RATE_LIMIT_RCPT_AUTH` (200), so nothing counted against an IP reaches a
+login's count.
 
 Upstream's `is_rate_allowed` has no read-only mode at 1.x, so the check before
 the lookup increments the counter by zero instead.
 
 ### Scope and cost
 
-- Unauthenticated sessions keep the IP and per-recipient ban unchanged.
+- Unauthenticated sessions keep the IP ban unchanged.
 - Network clients from an allowlisted IP are exempt, as they are from the IP
   ban. JMAP and Exchange submissions connect from loopback, which is always
   allowlisted, so for them the origin decides, not the IP.
@@ -81,13 +81,22 @@ sent from, for which `queue()` in `crates/exchange/src/submit.rs` builds the
 session. `submit()` allows the login's own account, a group it is a member of,
 or, with the `impersonate` permission, any account.
 
+Since 1.3.2 an Exchange submission with some unknown recipients is sent to the
+others, and the sender gets a non-delivery report. Its failures count all the
+same, and a refusal at the limit is temporary, so that submission is refused as
+a whole.
+
+EWS `GetMailTips`, since 1.3.2, tells a login whether a local address exists
+without a `RCPT TO`, up to 50 addresses per request, so with Exchange on these
+lookups are not counted.
+
 Both checks fail open on a rate-store error, as upstream's IP check does.
 
 ### Accepting the change
 
 Unit tests next to the counter cover the limit, a login reconnecting over it,
-a second login, a check that does not count, recipients that spell the login or
-its key, the reset by prefix and the one-hour window; those next to
+a second login, a check that does not count, counts under the IP counters'
+prefix, the reset by prefix and the one-hour window; those next to
 `SessionOrigin` cover which sessions count:
 
 ```sh
@@ -100,19 +109,20 @@ unauthenticated ban, the authenticated refusal without a ban, the refusal of a
 reconnecting login, an unaffected second login on the same IP, an allowlisted
 IP whose failures do not count afterwards, an account signing in by its alias
 and in upper case, and failed JMAP submissions refusing the login over JMAP and
-SMTP. It fails on stock 1.2.1, where the first authenticated login over the
+SMTP. It fails on stock 1.3.2, where the first authenticated login over the
 rate gets the shared IP banned. `tests/itsh/exchange.py` checks that failed
-EWS submissions refuse the login over EWS and SMTP without banning the IP,
-which fails on stock 1.2.1 too.
+EWS submissions refuse the login over EWS and SMTP without banning the IP, and
+that a submission sent despite unknown recipients counts them, which fails on
+stock 1.3.2 too.
 
 ## The read receipt hook patch
 
 `MdnSender::send` (`crates/smtp/src/reporting/mdn.rs`), which sends the read
-receipts of JMAP `MDN/send` and of Exchange, runs the DATA-stage MTA hooks
-before it queues a receipt.
+receipts of JMAP `MDN/send` and of Exchange (EWS, ActiveSync and MAPI), runs the
+DATA-stage MTA hooks before it queues a receipt.
 
 Upstream queues read receipts without a DATA stage, so no MTA hook sees them,
-while every other message a user sends passes the hooks. A deployment that
+while the messages a user submits pass the hooks. A deployment that
 enforces sending limits or records sent mail in a hook misses every read
 receipt.
 
@@ -131,7 +141,19 @@ Milters and the spam filter still do not run for read receipts, as upstream.
 A hook sees the account's address as the sender, while the receipt is queued
 with a null return path. It also sees the recipients before aliases and
 mailing lists are resolved, which the SMTP path does at RCPT. `MDN/send`
-reports a rejected receipt as not queued, without the hook's reply text.
+reports a rejected receipt as not queued, without the hook's reply text. An
+Exchange client is not told of a rejected receipt, which is only logged.
+
+The notices of booking pages and meeting polls, new in 1.3.0, run no hooks. The
+server queues them itself (`send_notice` in `crates/scheduling/src/mail.rs`)
+without a session, from an address at the owner's domain, to visitors and to any
+address a poll invites. Both features are on by default. In the calendar
+scheduling settings, `pollEnable` stops new polls, while `bookingEnable` only
+stops visitors from booking: a booking the owner creates still sends its
+notices. Who can cause them is decided by the permissions `sysBookingCreate` and
+`sysPollCreate`, which roles created before 1.3.0 lack until the server runs once
+with `STALWART_UPDATE_ROLE_PERMISSIONS`. `pollMaxInvitationsPerDay` (100) caps an
+account's poll invitations.
 
 ### Accepting the change
 
@@ -140,8 +162,9 @@ reports a rejected receipt as not queued, without the hook's reply text.
 login and the receipt's recipient, and the receipt must be delivered. A
 rejecting hook must stop the receipt, and `MDN/send` must report it in
 `notSent`. A discard, an added header and a change of sender must apply, the
-last to its own receipt only. It fails on stock 1.2.1, where the hook sees no
-receipt.
+last to its own receipt only. The hook must also see and be able to stop the
+receipt EWS sends when a message is marked as read. It fails on stock 1.3.2,
+where the hook sees no receipt.
 
 ## The WebUI from source
 
@@ -235,7 +258,7 @@ cargo test -p common --lib manager::application::directory_tests
 `tests/itsh/webui_dir.py` points an Application at the directory and checks
 the rewritten index, every asset it loads and the files that must not be
 served, then that an index changed in a second image is served after a restart
-without a refresh. It fails on stock 1.2.1, which reads a `file://` URL as a
+without a refresh. It fails on stock 1.3.2, which reads a `file://` URL as a
 zip and serves nothing from a directory. `tests/itsh/plants/webui_sel.sh`
 and `tests/itsh/plants/webui_strip.sh` check `check_webui_sel.py` and
 `strip_webui_sel.py`.
@@ -279,10 +302,15 @@ every other (see "Tenant scope" below). EWS `GetUserAvailability` answers
 `ErrorMailRecipientNotFound` for an unknown address, so it shows whether an
 address exists whatever the flag, as SMTP `RCPT TO` does.
 
-Exchange checks the login, its OAuth scopes and a few general permissions, such
-as `emailSend` for sending. There is no Exchange permission like the
-per-command IMAP or per-method JMAP ones, so a login those permissions restrict
-still reaches its data over EWS, ActiveSync and MAPI.
+Exchange has no permissions of its own. EWS, ActiveSync and MAPI apply the JMAP
+ones instead: a data type is hidden from a login without its get permission
+(`jmapEmailGet` for mail) since 1.2.2, and writes need its create, update and
+destroy permissions since 1.2.3 (`crates/exchange/src/access.rs`). Sending needs
+`emailSend`. A login that only IMAP permissions restrict still reaches its data
+over Exchange.
+
+EWS `GetMailTips` follows no sharing setting. Any login can ask it whether an
+address exists and read the automatic reply another account has active.
 
 Exchange submissions count against the login, and Exchange read receipts run
 the DATA-stage hooks, both as described above. Read receipts queue without the
@@ -291,7 +319,7 @@ RCPT stage, so no recipient failure counts for them.
 `tests/itsh/exchange.py` checks that neither EWS nor MAPI is served by default
 and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and
 `FindPeople` find another account only with `allowDirectoryQueries` on. Both
-checks hold on stock 1.2.1.
+checks hold on stock 1.3.2.
 
 ## Tenant scope
 
@@ -299,9 +327,13 @@ The same-tenant checks are `enterprise` code, so this build has none.
 `shareFreeBusy` in the calendar settings, new in 1.2.0 and on by default, lets
 any account read any other account's free/busy through JMAP
 `Principal/getAvailability`, CalDAV scheduling and, with Exchange on, EWS
-`GetUserAvailability`. `allowDirectoryQueries` in the sharing settings opens
-JMAP and DAV principal lookups to every account and is the only setting that
-gates the Exchange address book. A multi-tenant deployment needs both off.
+`GetUserAvailability` and ActiveSync `ResolveRecipients`.
+`allowDirectoryQueries` in the sharing settings opens JMAP and DAV principal
+lookups to every account and is the only setting that gates the Exchange address
+book. A multi-tenant deployment needs both off. `listMailingLists`, off by
+default, adds mailing lists to the JMAP principal lookups and only applies with
+`allowDirectoryQueries` on. With Exchange on, `GetMailTips` answers across
+tenants whatever these are set to.
 
 ## Patches upstream absorbed
 
@@ -311,34 +343,37 @@ These were carried on 0.16 and are not on this branch.
 Message-IDs sharing a domain all matched each other, and draft clients that
 relocate a draft by Message-ID found every revision. 1.x indexes headers
 differently and intersects the tokens (`crates/store/src/search/query.rs:613` at
-1.2.1). `tests/itsh/header_search.py` passes on stock 1.2.1.
+1.3.2). `tests/itsh/header_search.py` passes on stock 1.3.2.
 
 Header search is still opt-in. `Search.indexEmailFields` must include `headers`,
 or no header terms are written and every `HEADER` search returns nothing.
 
 **S3 transport retries.** Upstream retries transport errors, such as timeouts,
-up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82` at 1.2.1), for
+up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82` at 1.3.2), for
 writes as well as reads.
 
 **OAuth sign-in with app passwords and API keys.** Upstream refuses both at
 interactive sign-in and at device-code approval since 1.0.2
-(`crates/http/src/auth/oauth/auth.rs:729` at 1.2.1, the same
+(`crates/http/src/auth/oauth/auth.rs:743` at 1.3.2, the same
 `is_secondary_credential` check the 0.16 patch added).
-`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.2.1 for both. An API
+`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.3.2 for both. An API
 key is a bearer credential that the password sign-in never accepts, so its
 refusal there does not reach that check.
 
+**Optional SCIM crates.** The 1.1.1 and 1.2.1 branches made `scim` an optional
+dependency. Upstream does so itself since 1.2.3 (`crates/http/Cargo.toml` at
+1.3.2) and dropped it from `crates/main/Cargo.toml`.
+
 ## Licensing and the build
 
-The tree is dual licensed. Most files are `AGPL-3.0-only OR LicenseRef-SEL`, and
-a small set is `LicenseRef-SEL` only. At v1.2.1 there are 66 such files under
-`crates/`. 33 sit behind a cargo feature this build does not enable, all of
-them behind `enterprise`. The other 33 are the `scim` and `scim-proto` crates,
-which upstream depends on unconditionally. Every use of `scim` is behind
-`enterprise`, so this fork makes it an optional dependency of `http` and `main`
-that only `enterprise` turns on, and neither crate is compiled here.
+The tree is dual licensed. Most files are `AGPL-3.0-only OR LicenseRef-SEL`, the
+Exchange crates are `AGPL-3.0-only` since 1.2.4, and a small set is
+`LicenseRef-SEL` only. At v1.3.2 there are 77 such files under `crates/`. 44 sit
+behind a cargo feature this build does not enable, all of them behind
+`enterprise`. The other 33 are the `scim` and `scim-proto` crates, which only
+`enterprise` turns on, so neither crate is compiled here.
 
-Dual-licensed files in the compiled crates also hold 2123 SEL-only snippets
+The other files in the compiled crates also hold 2506 SEL-only snippets
 between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. All but two are already
 excluded from this build: `DOMAIN_FLAG_SCIM_PROVISIONING` and
 `DomainCache::allows_scim_provisioning` in `crates/common/src/auth/mod.rs`.
@@ -357,33 +392,35 @@ which features, fails unless the ones left out are exactly `scim` and
 `dev_mode` is on in any compiled crate, which a dependency edge can do without
 touching `Dockerfile.itsh`. It then follows each SEL-only file's parent module
 chain, inferred from the directory layout, and accepts a gate only when its
-`cfg` is false for the features of the crate that holds the file, since
-features are per crate. A snippet needs such a gate on every item or statement
-at its own indentation, either above it or leading its line, and a gate may
-span lines; a snippet that opens by continuing a statement from outside it
-counts as ungated. Gating on a feature the crate has on excludes nothing. A
-line naming `SPDX-SnippetBegin` or `LicenseRef-SEL` in any form other than the
-file headers and snippet markers upstream uses fails the check, so a marker
-cannot pass unseen. A snippet whose code sits nested in a block opened before
-it counts as ungated too.
+`cfg` is false for the features of the crate that holds the file, since features
+are per crate. A file counts as SEL-only unless its header names the AGPL, alone
+or in the dual license. A snippet needs such a gate on every item or statement
+at its own indentation, either above it or leading its line, and a gate may span
+lines; a snippet that opens by continuing a statement from outside it counts as
+ungated. Gating on a feature the crate has on excludes nothing. A line naming
+`SPDX-SnippetBegin` or `LicenseRef-SEL` in any form other than the file headers
+and snippet markers upstream uses fails the check, so a marker cannot pass
+unseen. A snippet whose code sits nested in a block opened before it counts as
+ungated too.
 
 A file pulled in by `include!` or `#[path]` escapes that directory inference, so
 `Dockerfile.itsh` checks the binary itself as well: after the build,
 `.github/scripts/check_dep_info.sh` reads the dep-info file cargo writes next to
 it. It fails if the dep-info file is missing or lists nothing, or if a file it
-lists names `LicenseRef-SEL` without naming the dual license. The dep-info file
-holds what rustc read plus the inputs build scripts declare with
-`rerun-if-changed`, such as `resources/locales/i18n.yml`. It misses what a
-build script or proc-macro reads without declaring it. For workspace crates,
-pins cover that: the SEL check fails unless their build scripts and local
-proc-macros are exactly `BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set
-and by the sha256 of each build script's own file and each proc-macro source,
-so new or changed build-time code fails until it is reviewed and re-pinned. A
-third-party proc-macro that reads a file without declaring it, such as
-`include-flate`'s `flate!`, which jieba-rs brings into the graph, is covered by
-neither check.
-`.dockerignore` lets `check_dep_info.sh` into the build context, along with
-the WebUI's scripts, lists and patch (see "The WebUI from source").
+lists names `LicenseRef-SEL` without naming the dual license or having the AGPL
+as its first license identifier. The dep-info file holds what rustc read plus
+the inputs build scripts declare with `rerun-if-changed`, such as
+`resources/locales/i18n.yml` and the pages in `resources/html-templates/` that
+`crates/common/build.rs` embeds. It misses what a build script or proc-macro
+reads without declaring it. For workspace crates, pins cover that: the SEL check
+fails unless their build scripts and local proc-macros are exactly
+`BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by the sha256 of each
+build script's own file and each proc-macro source, so new or changed build-time
+code fails until it is reviewed and re-pinned. A third-party proc-macro that
+reads a file without declaring it, such as `include-flate`'s `flate!`, which
+jieba-rs brings into the graph, is covered by neither check. `.dockerignore`
+lets `check_dep_info.sh` into the build context, along with the WebUI's scripts,
+lists and patch (see "The WebUI from source").
 
 The feature set is upstream's image's without `enterprise`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.
@@ -400,16 +437,18 @@ conflict on rebase. `Dockerfile.itsh` drops the sccache machinery from
 `Dockerfile.build`, which is not used here. Upstream dropped its own
 FoundationDB machinery, a downloaded C client and a separate binary, in 1.2.0:
 `foundationdb` now builds the native client in `crates/fdb` into the one
-binary. The toolchain follows `Dockerfile.build` at v1.2.1 with every version
+binary. The toolchain follows `Dockerfile.build` at v1.3.2 with every version
 pinned: the Rust image upstream leaves at `rust:slim-trixie` is pinned to the
-release that tag pointed to when 1.2.1 shipped, Zig is checked against the
+release that tag pointed to when 1.3.2 shipped, Zig is checked against the
 digests published for it, and cargo-chef and cargo-zigbuild are installed from
 crates.io with `--locked`.
 Upstream builds cargo-zigbuild from a git commit, which release 0.24.1 contains.
+Like upstream's, the runtime stage upgrades the base image's packages, so what it
+installs is not pinned.
 Every base image is pinned by digest as well as tag, the server build runs
 with `--locked`, and `itsh-image.yml` pins every action to a commit SHA. The
 dependency build (`cargo chef cook`) cannot: cargo-chef masks local crate
-versions to 0.0.1 but leaves the lock's `http 1.2.1` reference to the local
+versions to 0.0.1 but leaves the lock's `http 1.3.2` reference to the local
 `http` crate, so `--locked` always refuses it. Before cook runs any build
 script, the build resolves and fetches its skeleton and fails unless every
 third-party package's name, version, source and checksum matches
@@ -418,35 +457,36 @@ The check and the cook share one `RUN`, so the layer cache cannot keep a cooked
 layer whose check did not run, and the cook runs `--offline` on what the checked
 fetch cached.
 
-The two git dependencies in `[patch.crates-io]`, hickory-dns and rust-rocksdb,
-are mirrored at the locked SHAs in `itsh-cloud/hickory-dns` and
+Of the git dependencies in `[patch.crates-io]`, hickory-dns and rust-rocksdb are
+mirrored at the locked SHAs in `itsh-cloud/hickory-dns` and
 `itsh-cloud/rust-rocksdb`. If upstream's repositories become unavailable, point
-those entries at the mirrors with `rev = "<sha>"`.
+those entries at the mirrors with `rev = "<sha>"`. rxing, which upstream added in
+1.2.2, has no mirror yet.
 
 Publishing this fork also satisfies AGPL-3.0 section 13, which requires offering
 the corresponding source of a modified version that users interact with over a
 network.
 
-Patched files are `AGPL-3.0-only OR LicenseRef-SEL`; the modifications here are
-taken under AGPL-3.0-only.
+Patched files are `AGPL-3.0-only OR LicenseRef-SEL` or, in the Exchange crates,
+`AGPL-3.0-only`; the modifications here are taken under AGPL-3.0-only.
 
 ## Acceptance scripts
 
 Upstream removed its test suites from this repository in 1.0.0, including the
 `tests` crate the 0.16 patches were tested in. `tests/itsh/` holds
-scripts that check the patch and the absorbed fixes against a running server,
+scripts that check the patches and the absorbed fixes against a running server,
 and `tests/itsh/plants/` holds planted cases that each build check must catch;
 its `README.md` shows how to run both.
 
 ## Versioning
 
-Tags are `v<upstream-version>-itsh.<n>`, for example `v1.2.1-itsh.1`. The
+Tags are `v<upstream-version>-itsh.<n>`, for example `v1.3.2-itsh.1`. The
 counter restarts at 1 for each new upstream base. Pushing such a tag builds and
 publishes `ghcr.io/itsh-cloud/stalwart:<upstream-version>-itsh.<n>`, along with
 a `sha-<commit>` tag.
 
-`1.2.1-itsh.1` is a valid semantic version whose prerelease segment sorts our
-builds correctly among themselves. It sorts below a bare `1.2.1`, which is
+`1.3.2-itsh.1` is a valid semantic version whose prerelease segment sorts our
+builds correctly among themselves. It sorts below a bare `1.3.2`, which is
 harmless because this image repository only ever holds builds from this fork.
 
 ## Rebasing onto a new upstream release
@@ -464,11 +504,10 @@ Then run `python3 .github/scripts/check_sel_gating.py`, the unit tests above,
 the scripts in `tests/itsh/` and the plants in `tests/itsh/plants/`, and tag
 `vX.Y.Z-itsh.1`.
 
-Two build changes are carried as code: `scim` as an optional dependency in
-`crates/http/Cargo.toml` and `crates/main/Cargo.toml`, and the two `enterprise`
-gates on the SCIM flag snippets. Drop either once upstream gates the same code
-itself. The SEL check fails the image build if a new base needs more of the
-same.
+One build change is carried as code: the two `enterprise` gates on the SCIM flag
+snippets in `crates/common/src/auth/mod.rs`. Drop them once upstream gates the
+same code itself. The SEL check fails the image build if a new base needs more
+of the same.
 
 The recipient failure patch touches `handle_rcpt_to` and `rcpt_error` in
 `crates/smtp/src/inbound/rcpt.rs`, adds `crates/smtp/src/inbound/login_limit.rs`
@@ -482,17 +521,17 @@ prefix to the rate limiter reset in
 that `rcpt_error` is still the only caller of `is_rcpt_fail2banned`, that every
 `SessionData::local` session that runs `handle_rcpt_to` on a user's behalf is
 marked as a submission, that upstream has not taken prefix 200, and that the
-reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.2.1 those are
-the JMAP and Exchange submissions. `MdnSender`
+reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.3.2 the marked
+sessions are the JMAP and Exchange submissions. `MdnSender`
 (`crates/smtp/src/reporting/mdn.rs`) sends a user's read receipts but queues
 without the RCPT stage, so no failure counts for it; the alarm and iMIP
 sessions in `crates/services` send on the server's own behalf. For each
-new locked SHA of the two git dependencies, push a branch to its mirror.
+new locked SHA of the git dependencies, push a branch to its mirror.
 
 The read receipt hook patch adds `crates/smtp/src/reporting/mdn_hooks.rs` and
 calls it from `MdnSender::send`. After rebasing, check that `MdnSender` still
-queues without `queue_message`, and drop the patch once upstream runs the
-hooks for read receipts itself.
+queues without `queue_message` and is still the only sender of read receipts.
+Drop the patch once upstream runs the hooks for read receipts itself.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.
@@ -511,17 +550,17 @@ When upstream changes `Dockerfile.build`, carry its toolchain versions into
 `https://ziglang.org/download/index.json`, and released versions of cargo-chef
 and cargo-zigbuild.
 
-Upstream workflows removed on this branch: `ci.yml`, `scorecard.yml`,
-`trivy.yml`, `ci-retry.yml`, `auto-close-issues.yml`, `auto-close-prs.yml` and
-`auto-redirect-discussions.yml`. `ci.yml` triggers on `v*.*.*`, which our tags
-match, and expects signing and registry credentials this fork does not have. The
-three `auto-*` workflows would close every issue and pull request opened on this
-fork and point every discussion at upstream's support portal. Upstream removed
+Upstream workflows removed on this branch: `ci.yml`, `ci-macos.yml`,
+`scorecard.yml`, `trivy.yml`, `ci-retry.yml`, `auto-close-issues.yml` and
+`auto-redirect-discussions.yml`. `ci.yml` and `ci-macos.yml` trigger on `v*.*.*`,
+which our tags match, and expect signing and registry credentials this fork does
+not have. The two `auto-*` workflows would close every issue opened on this fork
+and point every discussion at upstream's support portal. Upstream removed
 `test.yml` in 1.0.0 together with the tests.
 
 ## Contributing upstream
 
 The recipient failure patch changes upstream's abuse policy for authenticated
 sessions rather than fixing a defect, so it is not offered upstream as is.
-Upstream `CONTRIBUTING.md` requires vouched contributor status and a signed
-licensing agreement in any case, so the fork is maintained here instead.
+Upstream `CONTRIBUTING.md` accepts only small, self-contained fixes and requires
+a signed contributor license agreement, so the fork is maintained here instead.
