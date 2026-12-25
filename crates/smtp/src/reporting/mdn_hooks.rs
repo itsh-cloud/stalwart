@@ -57,7 +57,7 @@ impl<T: SessionStream> Session<T> {
                 MdnHookVerdict::Queue(edited)
             }
             // A discard answers 250 without queueing, as on the SMTP path.
-            Err(response) if response.message.starts_with('2') => MdnHookVerdict::Discard,
+            Err(response) if response.is_accepted() => MdnHookVerdict::Discard,
             Err(_) => MdnHookVerdict::Reject,
         }
     }
