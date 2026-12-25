@@ -22,8 +22,10 @@ It checks, in order:
 5. In one `MDN/send` of two receipts, where the hook changes the sender of the
    first only, the hook sees the second with the account's own address as the
    sender.
+6. A read receipt that EWS sends when a message is marked as read runs the
+   hook too, and a rejecting hook stops it. Exchange is on for this case only.
 
-Each case fails on stock 1.2.1, and 5 also fails without the sender reset.
+Each case fails on stock 1.3.2, and 5 also fails without the sender reset.
 """
 
 from __future__ import annotations
@@ -31,11 +33,13 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import threading
 import time
 
 import common
 from common import check
+from exchange import ews, response_classes
 
 DOMAIN = "example.org"
 HOOK_PORT = int(os.environ.get("HOOK_PORT", "18025"))
@@ -74,6 +78,7 @@ class Account:
     def __init__(self, prefix: str) -> None:
         self.address, password = common.new_account(DOMAIN, prefix)
         self.auth = f"{self.address}:{password}"
+        self.login = (self.address, password)
         _, session = common.http("GET", "/jmap/session", auth=self.auth)
         self.id = json.loads(session)["primaryAccounts"]["urn:ietf:params:jmap:mail"]
 
@@ -114,6 +119,8 @@ def asks_for_receipt(reader: Account, sender: Account) -> str:
         "to": [{"email": reader.address}],
         "subject": "receipt requested",
         "header:Disposition-Notification-To:asAddresses": [{"email": sender.address}],
+        # Exchange sends a receipt on its own only to the return path.
+        "header:Return-Path:asRaw": f" <{sender.address}>",
         "bodyValues": {"b": {"value": "please confirm"}},
         "textBody": [{"partId": "b", "type": "text/plain"}],
     }}})
@@ -159,6 +166,27 @@ def delivered(account: Account, count: int, wait: float) -> bool:
             return True
         time.sleep(0.5)
     return emails(account) >= count
+
+
+def mark_read_over_ews(reader: Account) -> list[str]:
+    """Mark the only email in reader's inbox as read; return the response classes."""
+    _, found = ews(reader.login, '<m:FindItem Traversal="Shallow">'
+                                 "<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape>"
+                                 '<m:ParentFolderIds><t:DistinguishedFolderId Id="inbox"/>'
+                                 "</m:ParentFolderIds></m:FindItem>")
+    item = re.search(r"<t:ItemId [^>]*?/?>", found)
+    if item is None:
+        raise SystemExit(f"FindItem: {found[:500]}")
+    item_id = item.group(0).rstrip("/>") + "/>"
+    _, body = ews(reader.login, '<m:UpdateItem MessageDisposition="SaveOnly" '
+                                'ConflictResolution="AlwaysOverwrite" '
+                                'SuppressReadReceipts="false">'
+                                f"<m:ItemChanges><t:ItemChange>{item_id}<t:Updates>"
+                                '<t:SetItemField><t:FieldURI FieldURI="message:IsRead"/>'
+                                "<t:Message><t:IsRead>true</t:IsRead></t:Message>"
+                                "</t:SetItemField></t:Updates></t:ItemChange></m:ItemChanges>"
+                                "</m:UpdateItem>")
+    return response_classes(body)
 
 
 def main() -> None:
@@ -238,8 +266,28 @@ def main() -> None:
                    for r in received[before:]]
         check(len(senders) == 2 and senders[1] == reader.address.lower(),
               f"the second receipt's hook call sees the account's own address: {senders}")
+
+        # 6. A receipt sent over EWS.
+        common.update_singleton("Exchange", {"enable": True})
+        common.reload_settings()
+        for action in ("accept", "reject"):
+            verdict["action"] = action
+            ews_reader, ews_sender = Account("ews-reader"), Account("ews-sender")
+            asks_for_receipt(ews_reader, ews_sender)
+            before = len(received)
+            classes = mark_read_over_ews(ews_reader)
+            check(classes == ["Success"], f"EWS marks the message as read: {classes}")
+            logins = [(r.get("context", {}).get("sasl") or {}).get("login")
+                      for r in received[before:]]
+            check(logins == [ews_reader.address],
+                  f"the hook sees the EWS receipt from the reader's login: {logins}")
+            if action == "accept":
+                check(delivered(ews_sender, 1, 15), "the accepted EWS receipt is delivered")
+            else:
+                check(not delivered(ews_sender, 1, 5), "the rejected EWS receipt is not delivered")
     finally:
         common.jmap("x:MtaHook/set", {"destroy": [hook["id"]]})
+        common.update_singleton("Exchange", {"enable": False})
         common.reload_settings()
         server.shutdown()
     common.finish()
