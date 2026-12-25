@@ -62,18 +62,19 @@ UNBUILT_CRATES = {"crates/scim", "crates/scim-proto"}
 # Compiled workspace crates with a build script, the sha256 of that script, and
 # what it reads.
 BUILD_SCRIPT_CRATES = {
-    # resources/locales/i18n.yml, declared
-    "crates/common": "c97c82a1fce53fee911c83c50f71615087f0aaa69b328c541adcf0f5a095bf1a",
+    # resources/locales/i18n.yml and five pages in resources/html-templates,
+    # all declared
+    "crates/common": "a0527d053a1023beb7feb58a93b4f7f84491cd6e0db4aa3bf2e6d0e2380b1f7e",
     # nothing; sets a cfg from the target OS
-    "crates/fdb": "bc2bc62ee8da56397cf9095f3edb9107764622fea774c4c37135ff655b973c91",
+    "crates/fdb": "6c8663e70d7f1cb0561301b88c498ecf2c74e611d9e2cfe1bbc78f4a8ed48005",
     # nothing; generates Unicode tables
-    "crates/nlp": "5a9af20ce49e824393dae9a8d83123106a11eb7de9e285aca442e1329541b92f",
+    "crates/nlp": "fa00d72523b6e5137fa7abd8fd2b0ede992ced230e6fb214f2b11521da69eee9",
 }
 # Compiled workspace crates that are proc-macros, with the sha256 of each of
 # their .rs files. event-macro reads only its input.
 PROC_MACRO_CRATES = {
     "crates/trc/event-macro": {
-        "src/lib.rs": "5ccb280674d52ed12315f1f0dad4a8b6c8e2bcc436af175f44478909f260e611",
+        "src/lib.rs": "87be6eb05787125afaccadf7ce3992bac18528e5d46b3895f3c5d82f03d64464",
     },
 }
 
