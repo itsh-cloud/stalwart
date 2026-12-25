@@ -22,10 +22,10 @@ ARG FEATURES="sqlite postgres mysql rocks foundationdb s3 redis keep azure nats 
 ARG ZIG_VERSION=0.17.0
 ARG ZIG_SHA256_X86_64=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 ARG ZIG_SHA256_AARCH64=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
-ARG WEBUI_VERSION=2.1.1
-ARG WEBUI_COMMIT=a692e8a270b88bd8921b05b78c52021c5c06f0f1
+ARG WEBUI_VERSION=2.3.1
+ARG WEBUI_COMMIT=82f2907ffdc7f05d88d7fd7ae1d9418f7ab694a4
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.13.1-trixie@sha256:f8e5d4bb28fa55c74f1345166a082a10b7c68f22304350c1ce0d18358ae94996 AS webui
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-trixie@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS webui
 ARG WEBUI_VERSION
 ARG WEBUI_COMMIT
 WORKDIR /webui
@@ -64,7 +64,7 @@ RUN --network=none \
     chmod -R a=rX dist && \
     echo "webui dist: $(find dist -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
 
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.0-slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS base
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS base
 ARG ZIG_VERSION
 ARG ZIG_SHA256_X86_64
 ARG ZIG_SHA256_AARCH64
@@ -141,8 +141,9 @@ RUN sh .github/scripts/check_dep_info.sh "target/${TARGET}/release/stalwart.d"
 RUN mkdir -p /artifact && \
     mv target/${TARGET}/release/stalwart /artifact/stalwart
 
-FROM --platform=$TARGETPLATFORM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS musl
-RUN apk add --update --no-cache ca-certificates curl tzdata libcap && \
+FROM --platform=$TARGETPLATFORM docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS musl
+RUN apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates curl tzdata libcap && \
     rm -rf /var/cache/apk/* && \
     addgroup -S -g 2000 stalwart && \
     adduser -S -D -H -u 2000 -G stalwart -s /sbin/nologin stalwart && \
