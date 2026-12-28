@@ -415,8 +415,8 @@ the inputs build scripts declare with `rerun-if-changed`, such as
 reads without declaring it. For workspace crates, pins cover that: the SEL check
 fails unless their build scripts and local proc-macros are exactly
 `BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by the sha256 of each
-build script's own file and each proc-macro source, so new or changed build-time
-code fails until it is reviewed and re-pinned. A third-party proc-macro that
+build script, each module in its `build/` directory and each proc-macro source,
+so new or changed build-time code fails until it is reviewed and re-pinned. A third-party proc-macro that
 reads a file without declaring it, such as `include-flate`'s `flate!`, which
 jieba-rs brings into the graph, is covered by neither check. `.dockerignore`
 lets `check_dep_info.sh` into the build context, along with the WebUI's scripts,

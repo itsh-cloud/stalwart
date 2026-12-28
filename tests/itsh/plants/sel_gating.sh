@@ -179,6 +179,10 @@ sed -i 's|^\[dependencies\]$|[dependencies]\nplanted_macro = { path = "planted-m
 expect "unpinned proc-macro crate" 1 "not pinned ['crates/utils/planted-macro']"
 fresh; printf '// planted\n' >> "$WORK/crates/nlp/build.rs"
 expect "changed pinned build script" 1 "crates/nlp/build.rs (sha256"
+fresh; printf '// planted\n' >> "$WORK/crates/nlp/build/whatlang.rs"
+expect "changed module of a pinned build script" 1 "crates/nlp/build/whatlang.rs (sha256"
+fresh; printf '// planted\n' > "$WORK/crates/nlp/build/planted.rs"
+expect "new file next to a build script's modules" 1 "crates/nlp/build/planted.rs (sha256"
 fresh; printf '// planted\n' >> "$WORK/crates/trc/event-macro/src/lib.rs"
 expect "changed pinned proc-macro source" 1 "crates/trc/event-macro/src/lib.rs (sha256"
 

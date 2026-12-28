@@ -62,16 +62,24 @@ FORBIDDEN_FEATURES = {"enterprise", "dev_mode"}
 ATTR_RE = re.compile(r"#\[cfg\((.*)\)\]")
 # Workspace members that -p stalwart does not compile with IMAGE_FEATURES.
 UNBUILT_CRATES = {"crates/scim", "crates/scim-proto"}
-# Compiled workspace crates with a build script, the sha256 of that script, and
-# what it reads.
+# Compiled workspace crates with a build script, the sha256 of that script and of
+# the modules it loads, and what they read.
 BUILD_SCRIPT_CRATES = {
     # resources/locales/i18n.yml and five pages in resources/html-templates,
     # all declared
-    "crates/common": "a0527d053a1023beb7feb58a93b4f7f84491cd6e0db4aa3bf2e6d0e2380b1f7e",
+    "crates/common": {
+        "build.rs": "a0527d053a1023beb7feb58a93b4f7f84491cd6e0db4aa3bf2e6d0e2380b1f7e",
+    },
     # nothing; sets a cfg from the target OS
-    "crates/fdb": "6c8663e70d7f1cb0561301b88c498ecf2c74e611d9e2cfe1bbc78f4a8ed48005",
-    # nothing; generates Unicode tables
-    "crates/nlp": "fa00d72523b6e5137fa7abd8fd2b0ede992ced230e6fb214f2b11521da69eee9",
+    "crates/fdb": {
+        "build.rs": "6c8663e70d7f1cb0561301b88c498ecf2c74e611d9e2cfe1bbc78f4a8ed48005",
+    },
+    # nothing; generates Unicode, language and word segmentation tables
+    "crates/nlp": {
+        "build.rs": "8647320f983f24a640b11c0209735d06336f932ac4ce2500a7e725d3df5898eb",
+        "build/tinysegmenter.rs": "fff11707281391011766d7a46e5098cce13189f28e38db7995b3962a9babc115",
+        "build/whatlang.rs": "d1f868ae713eb6bc4da7356fa9f014def3fa8aa2837e69059c2d74ba1b95832b",
+    },
 }
 # Compiled workspace crates that are proc-macros, with the sha256 of each of
 # their .rs files. event-macro reads only its input.
@@ -138,14 +146,18 @@ def built_crates(root: pathlib.Path) -> CrateFeatures:
             sys.exit(f"compiled crates with a {kind} target differ from {name}: "
                      f"not pinned {sorted(found - pinned.keys())}, "
                      f"no longer present {sorted(pinned.keys() - found)}")
-    scripts = {pathlib.Path(p["manifest_path"]).parent.relative_to(root):
-               pathlib.Path(target["src_path"]).relative_to(root)
+    scripts = [pathlib.Path(target["src_path"]).relative_to(root)
                for p in metadata["packages"] for target in p["targets"]
-               if "custom-build" in target["kind"]}
-    # Every pinned file, and any .rs file a pinned proc-macro has gained.
-    pins = {scripts[pathlib.Path(crate)]: sha for crate, sha in BUILD_SCRIPT_CRATES.items()}
-    for crate, files in PROC_MACRO_CRATES.items():
+               if "custom-build" in target["kind"]
+               and pathlib.Path(p["manifest_path"]).parent.relative_to(root) in built]
+    # Every pinned file, the build scripts cargo runs, and any .rs file a pinned
+    # proc-macro or build script directory has gained.
+    pins: dict[pathlib.Path, str | None] = dict.fromkeys(scripts)
+    for crate in PROC_MACRO_CRATES:
         pins |= {f.relative_to(root): None for f in (root / crate).rglob("*.rs")}
+    for crate in BUILD_SCRIPT_CRATES:
+        pins |= {f.relative_to(root): None for f in (root / crate / "build").rglob("*.rs")}
+    for crate, files in (BUILD_SCRIPT_CRATES | PROC_MACRO_CRATES).items():
         pins |= {pathlib.Path(crate, f): sha for f, sha in files.items()}
     changed = [f"{path} (sha256 {digest(root / path)})"
                for path, pin in sorted(pins.items()) if digest(root / path) != pin]
