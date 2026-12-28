@@ -14,8 +14,8 @@ use common::{
     auth::{AccessToken, oauth::scope::OAuthScopes},
 };
 use http_proto::{
-    HttpRequest, HttpResponse, JsonProblemResponse, JsonResponse, ToHttpResponse, form_urlencoded,
-    request::fetch_body,
+    HttpRequest, HttpResponse, HttpSessionData, JsonProblemResponse, JsonResponse, ToHttpResponse,
+    form_urlencoded, request::fetch_body,
 };
 use hyper::{Method, StatusCode};
 use registry::{schema::enums::Permission, types::datetime::UTCDateTime};
@@ -41,7 +41,7 @@ pub trait EasDeviceApi: Sync + Send {
         request: HttpRequest,
         route: DeviceRoute,
         access_token: AccessToken,
-        session_id: u64,
+        session: &HttpSessionData,
     ) -> impl Future<Output = trc::Result<HttpResponse>> + Send;
 }
 
@@ -65,9 +65,9 @@ impl EasDeviceApi for Server {
         mut request: HttpRequest,
         route: DeviceRoute,
         access_token: AccessToken,
-        session_id: u64,
+        session: &HttpSessionData,
     ) -> trc::Result<HttpResponse> {
-        let access_token = access_token.assert_allows_oauth_scopes(OAuthScopes::STALWART)?;
+        let mut access_token = access_token.assert_allows_oauth_scopes(OAuthScopes::STALWART)?;
         let required = match (route, request.method()) {
             (DeviceRoute::Unknown, _) => return Ok(problem(StatusCode::NOT_FOUND)),
             (DeviceRoute::List, &Method::GET) => Permission::SysAccountGet,
@@ -75,6 +75,18 @@ impl EasDeviceApi for Server {
                 Permission::SysAccountUpdate
             }
             _ => return Ok(problem(StatusCode::METHOD_NOT_ALLOWED)),
+        };
+        let body = if request.method() == Method::PATCH {
+            let Some(body) = fetch_body(&mut request, MAX_BODY_SIZE, session.session_id).await
+            else {
+                return Ok(problem(StatusCode::PAYLOAD_TOO_LARGE));
+            };
+            // Continue with the login as it is now
+            self.recheck_access_token(&mut access_token, session.remote_ip)
+                .await?;
+            body
+        } else {
+            Vec::new()
         };
         let account_id = match target_account(self, &request, &access_token, required).await? {
             Ok(account_id) => account_id,
@@ -103,9 +115,6 @@ impl EasDeviceApi for Server {
                 DeviceRemoval::Refused => problem(StatusCode::FORBIDDEN),
             });
         }
-        let Some(body) = fetch_body(&mut request, MAX_BODY_SIZE, session_id).await else {
-            return Ok(problem(StatusCode::PAYLOAD_TOO_LARGE));
-        };
         let Some(wipe) = requested_wipe(&body) else {
             return Ok(problem(StatusCode::BAD_REQUEST));
         };

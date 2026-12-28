@@ -262,6 +262,22 @@ impl Server {
         }
     }
 
+    /// Checks the login of a running request again and renews its token if it
+    /// is no longer current.
+    pub async fn recheck_access_token(
+        &self,
+        access_token: &mut AccessToken,
+        remote_ip: StdIpAddr,
+    ) -> trc::Result<()> {
+        if !self.is_access_token_current(access_token)
+            && let Some(renewed) =
+                Box::pin(self.refresh_access_token(access_token, remote_ip)).await?
+        {
+            *access_token = renewed;
+        }
+        Ok(())
+    }
+
     pub async fn assert_session_access(
         &self,
         access_token: &AccessToken,

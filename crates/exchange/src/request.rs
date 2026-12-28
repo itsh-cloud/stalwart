@@ -80,7 +80,7 @@ impl ExchangeRequestHandler for Server {
             && let Some(route) = DeviceRoute::parse(request.uri().path())
         {
             return self
-                .handle_eas_devices(request, route, access_token, session.session_id)
+                .handle_eas_devices(request, route, access_token, session)
                 .await;
         }
         let access_token = access_token.assert_allows_oauth_scopes(OAuthScopes::INTEROPERABLE)?;

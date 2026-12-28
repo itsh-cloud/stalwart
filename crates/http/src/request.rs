@@ -151,7 +151,7 @@ impl ParseHttp for Server {
                         // Authenticate request
                         let HttpAuthenticated {
                             in_flight: _in_flight,
-                            access_token,
+                            mut access_token,
                             ..
                         } = self.authenticate_headers(&req, &session).await?;
 
@@ -180,6 +180,10 @@ impl ParseHttp for Server {
                         )
                         .await
                         .ok_or_else(|| trc::LimitEvent::SizeRequest.into_err())?;
+
+                        // Continue with the login as it is now
+                        self.recheck_access_token(&mut access_token, session.remote_ip)
+                            .await?;
 
                         let mut reservation = self.memory_reservation(MemoryClass::Read);
                         let kept = reservation.reserve_parse(&bytes)?;
@@ -281,7 +285,7 @@ impl ParseHttp for Server {
                             access_token,
                             ..
                         } = self.authenticate_headers(&req, &session).await?;
-                        let access_token =
+                        let mut access_token =
                             access_token.assert_allows_oauth_scopes(OAuthScopes::INTEROPERABLE)?;
 
                         if let Some(account_id) = path.next().and_then(|p| Id::from_str(p).ok()) {
@@ -308,18 +312,27 @@ impl ParseHttp for Server {
                             }
 
                             return match fetch_body(&mut req, max_size, session.session_id).await {
-                                Some(bytes) => Ok(self
-                                    .blob_upload(
-                                        account_id,
-                                        req.headers()
-                                            .get(CONTENT_TYPE)
-                                            .and_then(|h| h.to_str().ok())
-                                            .unwrap_or("application/octet-stream"),
-                                        &bytes,
-                                        &access_token,
-                                    )
-                                    .await?
-                                    .into_http_response()),
+                                Some(bytes) => {
+                                    // Continue with the login as it is now
+                                    self.recheck_access_token(&mut access_token, session.remote_ip)
+                                        .await?;
+                                    access_token
+                                        .assert_is_member(account_id)
+                                        .map_err(|err| err.details(UPLOAD_OWN_ACCOUNT_ONLY))?;
+
+                                    Ok(self
+                                        .blob_upload(
+                                            account_id,
+                                            req.headers()
+                                                .get(CONTENT_TYPE)
+                                                .and_then(|h| h.to_str().ok())
+                                                .unwrap_or("application/octet-stream"),
+                                            &bytes,
+                                            &access_token,
+                                        )
+                                        .await?
+                                        .into_http_response())
+                                }
                                 None => Err(trc::LimitEvent::SizeUpload.into_err()),
                             };
                         }

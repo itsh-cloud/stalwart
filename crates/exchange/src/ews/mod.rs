@@ -108,7 +108,7 @@ impl EwsHandler for Server {
     async fn handle_ews_request(
         &self,
         mut request: HttpRequest,
-        access_token: AccessToken,
+        mut access_token: AccessToken,
         session: &HttpSessionData,
     ) -> trc::Result<HttpResponse> {
         if request.method() != Method::POST {
@@ -132,6 +132,9 @@ impl EwsHandler for Server {
         let Some(body) = fetch_body(&mut request, max_size, session.session_id).await else {
             return Ok(HttpResponse::new(StatusCode::PAYLOAD_TOO_LARGE));
         };
+        // Continue with the login as it is now
+        self.recheck_access_token(&mut access_token, session.remote_ip)
+            .await?;
         let version = server_version(self);
         let mut out = Vec::with_capacity(RESPONSE_CAPACITY);
         let envelope = match parse_request(&body, &EwsLimits::DEFAULT) {

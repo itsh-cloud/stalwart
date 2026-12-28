@@ -377,6 +377,14 @@ impl EasSync for Server {
                     break;
                 }
             }
+            // The login or the accounts it reaches may have changed during the wait
+            if let Some(renewed) =
+                Box::pin(self.assert_session_access(&ctx.access_token, ctx.session.remote_ip))
+                    .await?
+                && renewed.state() != ctx.access_token.state()
+            {
+                return Ok(status(SyncStatus::FOLDER_HIERARCHY_CHANGED));
+            }
         }
     }
 }

@@ -210,6 +210,14 @@ impl EasPingCommand for Server {
                 WaitOutcome::Changed(types) => woken = types,
                 WaitOutcome::Expired => return Ok(respond(PingStatus::EXPIRED)),
             }
+            // The login or the accounts it reaches may have changed during the wait
+            if let Some(renewed) =
+                Box::pin(self.assert_session_access(&ctx.access_token, ctx.session.remote_ip))
+                    .await?
+                && renewed.state() != ctx.access_token.state()
+            {
+                return Ok(respond(PingStatus::FOLDER_SYNC_REQUIRED));
+            }
             let written = match wait.settle().await {
                 Settled::Written(written) => written,
                 Settled::Unwritten => continue,

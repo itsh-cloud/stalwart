@@ -67,7 +67,7 @@ impl SoapAutodiscover for Server {
             }
         };
 
-        let (request, access_token) = match (envelope.request, access_token) {
+        let (request, mut access_token) = match (envelope.request, access_token) {
             (SoapAdRequest::GetFederationInformation { .. }, _) => {
                 write_federation_not_federated(&mut out, &version);
                 return Ok(xml_response(out));
@@ -80,6 +80,9 @@ impl SoapAutodiscover for Server {
             }
         };
 
+        // Continue with the login as it is now
+        self.recheck_access_token(&mut access_token, session.remote_ip)
+            .await?;
         let data_access = has_data_access(&access_token);
         match request {
             SoapAdRequest::GetUserSettings { users, settings } => {

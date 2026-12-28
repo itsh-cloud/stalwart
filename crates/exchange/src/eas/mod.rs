@@ -76,7 +76,7 @@ impl EasHandler for Server {
     async fn handle_eas_request(
         &self,
         mut request: HttpRequest,
-        access_token: AccessToken,
+        mut access_token: AccessToken,
         session: &HttpSessionData,
     ) -> trc::Result<HttpResponse> {
         match *request.method() {
@@ -94,6 +94,9 @@ impl EasHandler for Server {
         else {
             return Ok(HttpResponse::new(StatusCode::PAYLOAD_TOO_LARGE));
         };
+        // Continue with the login as it is now
+        self.recheck_access_token(&mut access_token, session.remote_ip)
+            .await?;
 
         let headers = request.headers();
         let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());

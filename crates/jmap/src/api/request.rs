@@ -33,6 +33,7 @@ impl RequestHandler for Server {
         reservation: &mut MemoryReservation,
     ) -> Response<'x> {
         let using = request.using;
+        let mut access_token = access_token.clone();
         let mut response = Response::new(
             access_token.session_state(),
             request.created_ids,
@@ -70,14 +71,31 @@ impl RequestHandler for Server {
 
             let mut next_call = Some(call);
             while let Some(call) = next_call.take() {
+                let login = self
+                    .recheck_access_token(&mut access_token, session.remote_ip)
+                    .await;
                 let dispatch = RequestDispatch {
                     server: self,
-                    access_token,
+                    access_token: &access_token,
                     session,
                     using,
                     name: call.name,
                 };
-                let result = dispatch.run(call.method, &mut next_call, reservation).await;
+                let result = match login {
+                    Ok(()) => dispatch.run(call.method, &mut next_call, reservation).await,
+                    Err(err)
+                        if matches!(
+                            err.as_ref(),
+                            trc::EventType::Auth(_) | trc::EventType::Security(_)
+                        ) =>
+                    {
+                        Err(trc::JmapEvent::Forbidden
+                            .into_err()
+                            .details("The login is no longer valid.")
+                            .caused_by(err))
+                    }
+                    Err(err) => Err(err),
+                };
                 if let Some(next_call) = &mut next_call {
                     next_call.id.clone_from(&call.id);
                 }

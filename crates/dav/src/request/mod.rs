@@ -54,7 +54,7 @@ impl DavRequestHandler for Server {
     async fn handle_dav_request(
         &self,
         mut request: HttpRequest,
-        access_token: AccessToken,
+        mut access_token: AccessToken,
         session: &HttpSessionData,
         resource: DavResourceName,
         method: DavMethod,
@@ -91,6 +91,19 @@ impl DavRequestHandler for Server {
         } else {
             Vec::new()
         };
+
+        // Continue with the login as it is now
+        if let Err(err) = self
+            .recheck_access_token(&mut access_token, session.remote_ip)
+            .await
+        {
+            let status = match err.as_ref() {
+                EventType::Auth(_) | EventType::Security(_) => StatusCode::FORBIDDEN,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            trc::error!(err.span_id(session.session_id));
+            return HttpResponse::new(status);
+        }
 
         let mut destinations = request.headers().get_all("destination").iter();
         let destination = destinations.next().and_then(|value| value.to_str().ok());

@@ -88,7 +88,7 @@ impl PoxAutodiscover for Server {
         access_token: Option<AccessToken>,
         session: &HttpSessionData,
     ) -> trc::Result<HttpResponse> {
-        let access_token = access_token.ok_or_else(|| {
+        let mut access_token = access_token.ok_or_else(|| {
             trc::AuthEvent::CredentialsRequired
                 .into_err()
                 .details("Autodiscover requires authentication.")
@@ -103,6 +103,9 @@ impl PoxAutodiscover for Server {
         let Some(body) = fetch_body(&mut request, max_body, session.session_id).await else {
             return Ok(pox_error(PoxErrorCode::InvalidRequest600, error_id));
         };
+        // Continue with the login as it is now
+        self.recheck_access_token(&mut access_token, session.remote_ip)
+            .await?;
         let data_access = has_data_access(&access_token);
 
         match parse_pox_request(&body, &limits) {
