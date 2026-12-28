@@ -25,7 +25,7 @@ It checks, in order:
 6. A read receipt that EWS sends when a message is marked as read runs the
    hook too, and a rejecting hook stops it. Exchange is on for this case only.
 
-Each case fails on stock 1.3.2, and 5 also fails without the sender reset.
+Each case fails on stock 1.4.0, and 5 also fails without the sender reset.
 """
 
 from __future__ import annotations

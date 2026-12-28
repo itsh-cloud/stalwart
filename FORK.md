@@ -4,12 +4,12 @@ This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlab
 and carries six behavioural patches plus build changes. Everything else is
 upstream.
 
-Base: **v1.3.2**. Branch: **`itsh/v1.3.2`**.
+Base: **v1.4.0**. Branch: **`itsh/v1.4.0`**.
 
-Previous bases: v1.2.1 on `itsh/v1.2.1`, v1.1.1 on `itsh/v1.1.1`, v0.16.27 on
-`itsh/v0.16.27`, v0.16.26 on `itsh/v0.16.26`, v0.16.25 on `itsh/v0.16.25`,
-v0.16.19 on `itsh/v0.16.19` and v0.15.5 on `itsh/v0.15.5`, kept for the rollback
-images.
+Previous bases: v1.3.2 on `itsh/v1.3.2`, v1.2.1 on `itsh/v1.2.1`, v1.1.1 on
+`itsh/v1.1.1`, v0.16.27 on `itsh/v0.16.27`, v0.16.26 on `itsh/v0.16.26`,
+v0.16.25 on `itsh/v0.16.25`, v0.16.19 on `itsh/v0.16.19` and v0.15.5 on
+`itsh/v0.15.5`, kept for the rollback images.
 
 1.0.0 changed the database layout, so a 0.16 store does not open on this build.
 Upstream's `stalwart-migrate` copies a 0.16.27 store into a new one. Use its
@@ -109,11 +109,11 @@ unauthenticated ban, the authenticated refusal without a ban, the refusal of a
 reconnecting login, an unaffected second login on the same IP, an allowlisted
 IP whose failures do not count afterwards, an account signing in by its alias
 and in upper case, and failed JMAP submissions refusing the login over JMAP and
-SMTP. It fails on stock 1.3.2, where the first authenticated login over the
+SMTP. It fails on stock 1.4.0, where the first authenticated login over the
 rate gets the shared IP banned. `tests/itsh/exchange.py` checks that failed
 EWS submissions refuse the login over EWS and SMTP without banning the IP, and
 that a submission sent despite unknown recipients counts them, which fails on
-stock 1.3.2 too.
+stock 1.4.0 too.
 
 ## The read receipt hook patch
 
@@ -163,7 +163,7 @@ login and the receipt's recipient, and the receipt must be delivered. A
 rejecting hook must stop the receipt, and `MDN/send` must report it in
 `notSent`. A discard, an added header and a change of sender must apply, the
 last to its own receipt only. The hook must also see and be able to stop the
-receipt EWS sends when a message is marked as read. It fails on stock 1.3.2,
+receipt EWS sends when a message is marked as read. It fails on stock 1.4.0,
 where the hook sees no receipt.
 
 ## The mailbox sharing patch
@@ -314,7 +314,7 @@ cargo test -p common --lib manager::application::directory_tests
 `tests/itsh/webui_dir.py` points an Application at the directory and checks
 the rewritten index, every asset it loads and the files that must not be
 served, then that an index changed in a second image is served after a restart
-without a refresh. It fails on stock 1.3.2, which reads a `file://` URL as a
+without a refresh. It fails on stock 1.4.0, which reads a `file://` URL as a
 zip and serves nothing from a directory. `tests/itsh/plants/webui_sel.sh`
 and `tests/itsh/plants/webui_strip.sh` check `check_webui_sel.py` and
 `strip_webui_sel.py`.
@@ -375,7 +375,7 @@ RCPT stage, so no recipient failure counts for them.
 `tests/itsh/exchange.py` checks that neither EWS nor MAPI is served by default
 and both are once `x:Exchange.enable` is set, and that EWS `ResolveNames` and
 `FindPeople` find another account only with `allowDirectoryQueries` on. Both
-checks hold on stock 1.3.2.
+checks hold on stock 1.4.0.
 
 ## Tenant scope
 
@@ -399,37 +399,37 @@ These were carried on 0.16 and are not on this branch.
 Message-IDs sharing a domain all matched each other, and draft clients that
 relocate a draft by Message-ID found every revision. 1.x indexes headers
 differently and intersects the tokens (`crates/store/src/search/query.rs:613` at
-1.3.2). `tests/itsh/header_search.py` passes on stock 1.3.2.
+1.4.0). `tests/itsh/header_search.py` passes on stock 1.4.0.
 
 Header search is still opt-in. `Search.indexEmailFields` must include `headers`,
 or no header terms are written and every `HEADER` search returns nothing.
 
 **S3 transport retries.** Upstream retries transport errors, such as timeouts,
-up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82` at 1.3.2), for
+up to `maxRetries` since 1.1.1 (`crates/s3/src/retry.rs:82` at 1.4.0), for
 writes as well as reads.
 
 **OAuth sign-in with app passwords and API keys.** Upstream refuses both at
 interactive sign-in and at device-code approval since 1.0.2
-(`crates/http/src/auth/oauth/auth.rs:743` at 1.3.2, the same
+(`crates/http/src/auth/oauth/auth.rs:743` at 1.4.0, the same
 `is_secondary_credential` check the 0.16 patch added).
-`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.3.2 for both. An API
+`tests/itsh/oauth_scoped_credentials.py` passes on stock 1.4.0 for both. An API
 key is a bearer credential that the password sign-in never accepts, so its
 refusal there does not reach that check.
 
 **Optional SCIM crates.** The 1.1.1 and 1.2.1 branches made `scim` an optional
 dependency. Upstream does so itself since 1.2.3 (`crates/http/Cargo.toml` at
-1.3.2) and dropped it from `crates/main/Cargo.toml`.
+1.4.0) and dropped it from `crates/main/Cargo.toml`.
 
 ## Licensing and the build
 
 The tree is dual licensed. Most files are `AGPL-3.0-only OR LicenseRef-SEL`, the
 Exchange crates are `AGPL-3.0-only` since 1.2.4, and a small set is
-`LicenseRef-SEL` only. At v1.3.2 there are 77 such files under `crates/`. 44 sit
+`LicenseRef-SEL` only. At v1.4.0 there are 81 such files under `crates/`. 48 sit
 behind a cargo feature this build does not enable, all of them behind
 `enterprise`. The other 33 are the `scim` and `scim-proto` crates, which only
 `enterprise` turns on, so neither crate is compiled here.
 
-The other files in the compiled crates also hold 2506 SEL-only snippets
+The other files in the compiled crates also hold 2509 SEL-only snippets
 between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. All but two are already
 excluded from this build: `DOMAIN_FLAG_SCIM_PROVISIONING` and
 `DomainCache::allows_scim_provisioning` in `crates/common/src/auth/mod.rs`.
@@ -493,9 +493,9 @@ conflict on rebase. `Dockerfile.itsh` drops the sccache machinery from
 `Dockerfile.build`, which is not used here. Upstream dropped its own
 FoundationDB machinery, a downloaded C client and a separate binary, in 1.2.0:
 `foundationdb` now builds the native client in `crates/fdb` into the one
-binary. The toolchain follows `Dockerfile.build` at v1.3.2 with every version
+binary. The toolchain follows `Dockerfile.build` at v1.4.0 with every version
 pinned: the Rust image upstream leaves at `rust:slim-trixie` is pinned to the
-release that tag pointed to when 1.3.2 shipped, Zig is checked against the
+release that tag pointed to when 1.4.0 shipped, Zig is checked against the
 digests published for it, and cargo-chef and cargo-zigbuild are installed from
 crates.io with `--locked`.
 Upstream builds cargo-zigbuild from a git commit, which release 0.24.1 contains.
@@ -504,7 +504,7 @@ installs is not pinned.
 Every base image is pinned by digest as well as tag, the server build runs
 with `--locked`, and `itsh-image.yml` pins every action to a commit SHA. The
 dependency build (`cargo chef cook`) cannot: cargo-chef masks local crate
-versions to 0.0.1 but leaves the lock's `http 1.3.2` reference to the local
+versions to 0.0.1 but leaves the lock's `http 1.4.0` reference to the local
 `http` crate, so `--locked` always refuses it. Before cook runs any build
 script, the build resolves and fetches its skeleton and fails unless every
 third-party package's name, version, source and checksum matches
@@ -536,13 +536,13 @@ its `README.md` shows how to run both.
 
 ## Versioning
 
-Tags are `v<upstream-version>-itsh.<n>`, for example `v1.3.2-itsh.1`. The
+Tags are `v<upstream-version>-itsh.<n>`, for example `v1.4.0-itsh.1`. The
 counter restarts at 1 for each new upstream base. Pushing such a tag builds and
 publishes `ghcr.io/itsh-cloud/stalwart:<upstream-version>-itsh.<n>`, along with
 a `sha-<commit>` tag.
 
-`1.3.2-itsh.1` is a valid semantic version whose prerelease segment sorts our
-builds correctly among themselves. It sorts below a bare `1.3.2`, which is
+`1.4.0-itsh.1` is a valid semantic version whose prerelease segment sorts our
+builds correctly among themselves. It sorts below a bare `1.4.0`, which is
 harmless because this image repository only ever holds builds from this fork.
 
 ## Rebasing onto a new upstream release
@@ -577,7 +577,7 @@ prefix to the rate limiter reset in
 that `rcpt_error` is still the only caller of `is_rcpt_fail2banned`, that every
 `SessionData::local` session that runs `handle_rcpt_to` on a user's behalf is
 marked as a submission, that upstream has not taken prefix 200, and that the
-reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.3.2 the marked
+reset still lists every `KV_RATE_LIMIT_*` prefix it should. At 1.4.0 the marked
 sessions are the JMAP and Exchange submissions. `MdnSender`
 (`crates/smtp/src/reporting/mdn.rs`) sends a user's read receipts but queues
 without the RCPT stage, so no failure counts for it; the alarm and iMIP

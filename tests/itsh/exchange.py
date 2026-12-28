@@ -16,7 +16,7 @@ counts failed recipients the same way. It checks, in order:
 4. An EWS submission to a valid and some unknown recipients is sent to the
    valid one, and its failures count as well.
 
-Checks 1 and 2 cover upstream behaviour and pass on stock 1.3.2 as well;
+Checks 1 and 2 cover upstream behaviour and pass on stock 1.4.0 as well;
 checks 3 and 4 fail there.
 """
 
