@@ -195,10 +195,9 @@ A `Mailbox/set` update that repeats the current role is not a change and passes.
 
 ### Accepting the change
 
-`tests/itsh/mailbox_role.py` checks the refusals over JMAP and IMAP, each with a
-role of its own, that a taken role gets the same answer, that renaming and
-creating without a role still work, and that the owner and a sharee with the
-share right may set a role.
+`tests/itsh/mailbox_role.py` checks the refusals over JMAP and IMAP, that
+renaming and creating without a role still work, and that the owner and a sharee
+with the share right may set a role.
 
 ## The credential limits patch
 
@@ -472,11 +471,11 @@ reads without declaring it. For workspace crates, pins cover that: the SEL check
 fails unless their build scripts and local proc-macros are exactly
 `BUILD_SCRIPT_CRATES` and `PROC_MACRO_CRATES`, by set and by the sha256 of each
 build script, each module in its `build/` directory and each proc-macro source,
-so new or changed build-time code fails until it is reviewed and re-pinned. A third-party proc-macro that
-reads a file without declaring it, such as `include-flate`'s `flate!`, which
-jieba-rs brings into the graph, is covered by neither check. `.dockerignore`
-lets `check_dep_info.sh` into the build context, along with the WebUI's scripts,
-lists and patch (see "The WebUI from source").
+so new or changed build-time code fails until it is reviewed and re-pinned. A
+third-party proc-macro that reads a file without declaring it, such as
+`include-flate`'s `flate!`, which jieba-rs brings into the graph, is covered by
+neither check. `.dockerignore` lets `check_dep_info.sh` into the build context,
+along with the WebUI's scripts, lists and patch (see "The WebUI from source").
 
 The feature set is upstream's image's without `enterprise`:
 `sqlite postgres mysql rocks foundationdb s3 redis keep azure nats exchange`.
@@ -569,8 +568,8 @@ The recipient failure patch touches `handle_rcpt_to` and `rcpt_error` in
 `crates/smtp/src/inbound/rcpt.rs`, adds `crates/smtp/src/inbound/login_limit.rs`
 and an `origin` field to `SessionData` in `crates/smtp/src/core/mod.rs`, marks
 the JMAP and Exchange submission sessions in
-`crates/jmap/src/submission/set/queue.rs` and `crates/exchange/src/submit.rs`, adds
-`is_rcpt_fail_limited` next to `is_rcpt_fail2banned` with its own
+`crates/jmap/src/submission/set/queue.rs` and `crates/exchange/src/submit.rs`,
+adds `is_rcpt_fail_limited` next to `is_rcpt_fail2banned` with its own
 `KV_RATE_LIMIT_RCPT_AUTH` prefix in `crates/common/src/lib.rs`, and adds that
 prefix to the rate limiter reset in
 `crates/services/src/task_manager/tasks/maintenance.rs`. After rebasing, check
@@ -590,18 +589,19 @@ queues without `queue_message` and is still the only sender of read receipts.
 Drop the patch once upstream runs the hooks for read receipts itself.
 
 The mailbox sharing patch is `check_share_right` in
-`crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in `writer.rs`.
-After a rebase, check whether it is still needed. The mailbox role patch adds a
-second check there, one in `validate_mailbox_create` in
+`crates/jmap/src/mailbox/set/validate.rs`, called from `prepare` in
+`crates/jmap/src/mailbox/set/writer.rs`. After a rebase, check whether it is
+still needed. The mailbox role patch adds a second check there, one in
+`validate_mailbox_create` in
 `crates/imap/src/op/create.rs` and the share right in `ROLE_RIGHTS` in
 `crates/imap/src/op/metadata/set.rs`. After rebasing, check that every caller of
 `Mailbox::set_role` and `with_role` keeps the rule.
 
 The credential limits patch sits in `secondary_credentials` and
 `update_credential` in `crates/jmap/src/registry/mapping/account/secondary.rs`
-and in `Account`'s `prepare` in `crates/jmap/src/registry/mapping/principal/mod.rs`.
-After rebasing, check that every method that creates or changes a credential
-keeps the rule.
+and in `Account`'s `prepare` in
+`crates/jmap/src/registry/mapping/principal/mod.rs`. After rebasing, check that
+every method that creates or changes a credential keeps the rule.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.
