@@ -64,7 +64,7 @@ RUN --network=none \
     chmod -R a=rX dist && \
     echo "webui dist: $(find dist -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
 
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS base
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS base
 ARG ZIG_VERSION
 ARG ZIG_SHA256_X86_64
 ARG ZIG_SHA256_AARCH64
