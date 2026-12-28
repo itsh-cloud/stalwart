@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries six behavioural patches plus build changes. Everything else is
+and carries eight behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.4.0**. Branch: **`itsh/v1.4.0`**.
@@ -220,6 +220,76 @@ in with a password, a passkey or OAuth is not affected.
 an API key, that the password still may, and that an administrator's API key
 creates, changes and revokes both kinds for another account and sets its
 password.
+
+## The sign-in patch
+
+A sign-in and the access data it gets belong to the same version of the
+credential.
+
+Each entry of the access token cache keeps a version of the account password and
+of every app password and API key, a 64-bit hash of the stored secret, and a
+hash of the account settings it was built from. A sign-in reads the account from
+the store, and `Server::signed_in_access_token`
+(`crates/common/src/auth/access_token.rs`) compares its hash with the entry's:
+
+- If the hashes match, the entry is used. This is the usual case and costs one
+  cache lookup and the hash.
+- Otherwise the account is read again. If the entry matches the stored account,
+  it is used. If not, it is dropped and built again from the store, at most once
+  per sign-in and once for all sign-ins that wait for it.
+
+`Server::verified_access_token` does the same after a password, app password or
+API key was verified, and refuses the sign-in unless the entry holds the
+verified version. Sign-ins through an external directory have no stored secret
+to compare and use the first function.
+
+`AccessToken::renew_session`, which continues a session on the current account,
+compares the version of its app password or API key too. The cache builds its
+entries only from accounts and settings it reads itself.
+
+No script in `tests/itsh/` covers this patch.
+
+## The request login patch
+
+JMAP, DAV and Exchange requests check their login again once their body is read,
+and JMAP requests also before each method call.
+
+`Server::recheck_access_token` (`crates/common/src/auth/oauth/grant.rs`) uses
+the check that IMAP, POP3, ManageSieve and SMTP sessions, event sources and
+WebSocket connections use while they last. A token is current while it is built
+from the account's entry in the access token cache, its credential has not
+expired and, for an OAuth token, no grant was revoked since it was read.
+Otherwise the token is built again from the current account: with the same
+password, app password or API key, the same OAuth grant and the current
+permissions. That fails when the password, app password or API key was changed or
+removed, has expired or does not allow the client's IP, the OAuth grant was
+revoked, or the account was deleted or may no longer sign in. An expired account
+password leaves only the rights needed to change it, and ends an OAuth token
+whose scopes do not allow that.
+
+The checks are:
+
+- `POST /jmap`, `POST /jmap/upload`, DAV, EWS, ActiveSync commands and device
+  management, MAPI and Autodiscover, once the body is read. The request is then
+  refused as a whole, with 401 or 403.
+- `handle_jmap_request` (`crates/jmap/src/api/request.rs`), before each method
+  call, also over WebSocket. A call whose login ended is refused with the method
+  error `forbidden`, as are the calls after it. Calls that ran keep their
+  results.
+- ActiveSync `Sync` and `Ping`, when a change ends their wait. As in an IMAP
+  `IDLE`, changed permissions end the request. When the account's groups or
+  shares changed, the client is told to sync its folders again.
+
+### Scope and cost
+
+- A check of a current token costs one cache lookup.
+- A change of an account removes its cache entry at once on the node that makes
+  it. Other nodes learn of it through the cluster coordinator, as they do for
+  new requests.
+- A JMAP request that changes the password of its own login has its later calls
+  refused.
+
+No script in `tests/itsh/` covers this patch.
 
 ## The WebUI from source
 
@@ -602,6 +672,21 @@ The credential limits patch sits in `secondary_credentials` and
 and in `Account`'s `prepare` in
 `crates/jmap/src/registry/mapping/principal/mod.rs`. After rebasing, check that
 every method that creates or changes a credential keeps the rule.
+
+The sign-in patch adds `signed_in_access_token`, `verified_access_token` and
+`credential_version` in `AccessScope`, and removes `access_token_from_account`.
+After rebasing, check that every sign-in that verifies a stored secret calls
+`verified_access_token` and every directory sign-in `signed_in_access_token`,
+that nothing else writes to the access token cache, and that `hash_account`
+covers every account field `build_access_token` reads. Check too whether the
+patch is still needed.
+
+The request login patch adds `recheck_access_token` next to
+`refresh_access_token` and calls it after `fetch_body` and in the call loop of
+`handle_jmap_request`. ActiveSync `Sync` and `Ping` call `assert_session_access`
+after their wait. After rebasing, look for new callers of `fetch_body` that act
+for an `AccessToken`, and check that the call is still the last step before
+`RequestDispatch::run` and whether the patch is still needed.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.
