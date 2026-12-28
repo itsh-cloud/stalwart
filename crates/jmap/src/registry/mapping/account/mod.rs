@@ -75,6 +75,14 @@ impl RegistrySetResponse<'_> {
             self.fail_all(SetError::not_found());
             return Ok(self);
         };
+        // The write asserts the revision read here, so a login that matches it
+        // is current until then
+        if self.access_token.is_account_id(self.account_id)
+            && !self.access_token.matches_credential_of(&old_account)
+        {
+            self.fail_all(SetError::forbidden().with_description("The login is no longer valid."));
+            return Ok(self);
+        }
         let mut account = old_account.clone();
 
         match self.object_type {

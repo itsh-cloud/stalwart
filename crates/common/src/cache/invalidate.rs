@@ -553,7 +553,17 @@ impl Server {
         &self,
         mut changes: CacheInvalidationBuilder,
     ) -> trc::Result<()> {
-        for account_id in std::mem::take(&mut changes.revoke_oauth_grants) {
+        let revoke_oauth_grants = std::mem::take(&mut changes.revoke_oauth_grants);
+        if !revoke_oauth_grants.is_empty() {
+            // The cache entries go first, then the grants
+            self.invalidate_local_caches(
+                &revoke_oauth_grants
+                    .iter()
+                    .map(|account_id| CacheInvalidation::AccessToken(*account_id))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        for account_id in revoke_oauth_grants {
             if let Err(err) = self.revoke_oauth_grants(account_id, &mut changes).await {
                 trc::error!(
                     err.account_id(account_id)

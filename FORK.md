@@ -276,6 +276,10 @@ The checks are:
   call, also over WebSocket. A call whose login ended is refused with the method
   error `forbidden`, as are the calls after it. Calls that ran keep their
   results.
+- `x:AccountSettings/set`, `x:AccountPassword/set`, `x:AppPassword/set`,
+  `x:ApiKey/set` and `x:Passkey/set` (`account` in
+  `crates/jmap/src/registry/mapping/account/mod.rs`) on the login's own account,
+  against the account they read. The write asserts that revision.
 - ActiveSync `Sync` and `Ping`, when a change ends their wait. As in an IMAP
   `IDLE`, changed permissions end the request. When the account's groups or
   shares changed, the client is told to sync its folders again.
@@ -684,9 +688,10 @@ patch is still needed.
 The request login patch adds `recheck_access_token` next to
 `refresh_access_token` and calls it after `fetch_body` and in the call loop of
 `handle_jmap_request`. ActiveSync `Sync` and `Ping` call `assert_session_access`
-after their wait. After rebasing, look for new callers of `fetch_body` that act
-for an `AccessToken`, and check that the call is still the last step before
-`RequestDispatch::run` and whether the patch is still needed.
+after their wait, and `account` calls `matches_credential_of`. After rebasing,
+look for new callers of `fetch_body` that act for an `AccessToken`, and check
+that the call is still the last step before `RequestDispatch::run` and whether
+the patch is still needed.
 
 The WebUI loader patch branches at the top of `WebApplicationManager::unpack`
 and adds `walk_directory`, splitting `check_manifest` out of `verify_manifest`.

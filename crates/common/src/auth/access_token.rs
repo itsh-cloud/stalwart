@@ -24,7 +24,7 @@ use compact_str::format_compact;
 use registry::{
     schema::{
         enums::Permission,
-        structs::{self, Account, GroupAccount, ResourceAccount, Roles, UserRoles},
+        structs::{self, Account, GroupAccount, ResourceAccount, Roles, UserAccount, UserRoles},
     },
     types::{EnumImpl, ipmask::IpAddrOrMask},
 };
@@ -496,6 +496,25 @@ impl AccessToken {
         renewed
             .assert_has_permission(Permission::Authenticate)
             .map(|token| token.with_revocation_epoch(self.revocation_epoch))
+    }
+
+    /// Whether `account` holds the credential this token was issued for, in the
+    /// same version.
+    pub fn matches_credential_of(&self, account: &UserAccount) -> bool {
+        let Some(scope) = self.access_scope() else {
+            return false;
+        };
+        let version = if self.is_secondary_credential() {
+            account
+                .credentials
+                .iter()
+                .filter_map(|credential| credential.as_secondary_credential())
+                .find(|credential| credential.credential_id.document_id() == scope.credential_id)
+                .map(|credential| secret_version(&credential.secret))
+        } else {
+            Some(account.password().map_or(0, secret_version))
+        };
+        version == Some(scope.credential_version)
     }
 
     pub fn is_built_from(&self, inner: &Arc<AccessTokenInner>) -> bool {
