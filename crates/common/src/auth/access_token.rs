@@ -6,7 +6,7 @@
 
 use super::AccessToken;
 use crate::{
-    Server,
+    BuildServer, Server,
     auth::{
         AccessScope, AccessTo, AccessTokenInner, AccountCache, ChangedBy, Permissions,
         RECOVERY_ADMIN_ID, TokenScope,
@@ -76,16 +76,17 @@ impl Server {
                 )?;
 
                 let now = now();
-                let mut credential_version = 0;
+                let credential_version = account.password().map_or(0, secret_version);
                 let mut credential_scopes = Vec::with_capacity(account.credentials.len());
 
-                credential_scopes.push(AccessScope::new(permissions, u32::MAX));
+                credential_scopes.push(AccessScope {
+                    credential_version,
+                    ..AccessScope::new(permissions, u32::MAX)
+                });
 
                 for credential in account.credentials {
                     match credential {
                         structs::Credential::Password(credential) => {
-                            credential_version = xxh3::xxh3_64(credential.secret.as_bytes()).max(1);
-
                             if credential.expires_at.is_some() || !credential.allowed_ips.is_empty()
                             {
                                 let credential_scope = &mut credential_scopes[0];
@@ -125,6 +126,7 @@ impl Server {
                                 };
                                 credential_scopes.push(AccessScope {
                                     credential_id,
+                                    credential_version: secret_version(&credential.secret),
                                     permissions,
                                     expires_at,
                                     allowed_ips: credential
@@ -333,7 +335,10 @@ impl Server {
                 {
                     let revision = rand::random::<u64>();
                     let revision_account = hash_account(&account);
-                    self.build_access_token(account, account_id, revision, revision_account)
+                    // Entries are built from the current settings
+                    self.inner
+                        .build_server()
+                        .build_access_token(account, account_id, revision, revision_account)
                         .await?
                         .into()
                 } else if account_id == RECOVERY_ADMIN_ID {
@@ -352,68 +357,61 @@ impl Server {
         }
     }
 
-    pub(crate) async fn access_token_from_account(
+    /// Returns the access data for a sign-in that read the account at
+    /// `revision_account`. The entry returned matches that revision or the
+    /// stored account.
+    pub(crate) async fn signed_in_access_token(
         &self,
         account_id: u32,
-        account: Account,
+        revision_account: u64,
     ) -> trc::Result<Arc<AccessTokenInner>> {
-        let revision_account = hash_account(&account);
-        match self
-            .inner
-            .cache
-            .access_tokens
-            .get_value_or_guard_async(&account_id)
-            .await
-        {
-            Ok(token) => {
-                if token.revision_account == revision_account {
-                    trc::event!(
-                        Cache(CacheEvent::Hit),
-                        Key = account_id,
-                        Name = "accessToken",
-                    );
-
-                    Ok(token)
-                } else {
-                    // Token is stale, rebuild it
-                    trc::event!(
-                        Cache(CacheEvent::Stale),
-                        Key = account_id,
-                        Name = "accessToken",
-                    );
-
-                    debug_assert!(
-                        false,
-                        "Token is stale, invalidation should have been triggered"
-                    );
-                    let revision = rand::random::<u64>();
-                    let token: Arc<AccessTokenInner> = self
-                        .build_access_token(account, account_id, revision, revision_account)
-                        .await?
-                        .into();
-                    self.inner
-                        .cache
-                        .access_tokens
-                        .update(account_id, token.clone());
-                    Ok(token)
-                }
-            }
-            Err(guard) => {
-                trc::event!(
-                    Cache(CacheEvent::Miss),
-                    Key = account_id,
-                    Name = "accessToken",
-                );
-
-                let revision = rand::random::<u64>();
-                let token: Arc<AccessTokenInner> = self
-                    .build_access_token(account, account_id, revision, revision_account)
-                    .await?
-                    .into();
-                guard.insert(token.clone());
-                Ok(token)
-            }
+        let inner = self.access_token(account_id).await?;
+        if inner.revision_account == revision_account {
+            return Ok(inner);
         }
+
+        // Either side may be the older one, the stored account decides
+        let stored = self.registry().object::<Account>(account_id.into()).await?;
+        if stored.is_some_and(|account| hash_account(&account) == inner.revision_account) {
+            return Ok(inner);
+        }
+
+        trc::event!(
+            Cache(CacheEvent::Stale),
+            Key = account_id,
+            Name = "accessToken",
+        );
+
+        // Only the first of several sign-ins drops the entry
+        let cache = &self.inner.cache.access_tokens;
+        if cache
+            .get(&account_id)
+            .is_some_and(|cached| Arc::ptr_eq(&cached, &inner))
+        {
+            cache.remove(&account_id);
+        }
+        self.access_token(account_id).await
+    }
+
+    /// Like `signed_in_access_token`, for a credential verified against its
+    /// stored `secret`. Fails if the entry holds another version of it.
+    pub(crate) async fn verified_access_token(
+        &self,
+        account_id: u32,
+        revision_account: u64,
+        credential_id: u32,
+        secret: &str,
+    ) -> trc::Result<Arc<AccessTokenInner>> {
+        let inner = self
+            .signed_in_access_token(account_id, revision_account)
+            .await?;
+        if !inner.has_credential(credential_id, secret_version(secret)) {
+            return Err(trc::AuthEvent::TokenExpired
+                .into_err()
+                .account_id(account_id)
+                .details("Credential changed during the sign-in"));
+        }
+        Ok(inner)
     }
 }
 
@@ -490,7 +488,12 @@ impl AccessToken {
         if self.scope_idx == 0 {
             assert_credential_version(self.inner.credential_version, inner.credential_version)?;
         }
-        Self::renew(inner, self.credential_id(), token_scope, remote_ip)?
+        let renewed = Self::renew(inner, self.credential_id(), token_scope, remote_ip)?;
+        // The id alone does not identify a credential, its version does
+        if let (Some(scope), Some(renewed)) = (self.access_scope(), renewed.access_scope()) {
+            assert_credential_version(scope.credential_version, renewed.credential_version)?;
+        }
+        renewed
             .assert_has_permission(Permission::Authenticate)
             .map(|token| token.with_revocation_epoch(self.revocation_epoch))
     }
@@ -760,6 +763,7 @@ impl AccessToken {
                         scopes.push(AccessScope {
                             permissions,
                             credential_id: scope.credential_id,
+                            credential_version: scope.credential_version,
                             expires_at: scope.expires_at,
                             allowed_ips: scope.allowed_ips.clone(),
                         });
@@ -1109,6 +1113,12 @@ impl AccessTokenInner {
         self.credential_version
     }
 
+    fn has_credential(&self, credential_id: u32, version: u64) -> bool {
+        self.scopes.iter().any(|scope| {
+            scope.credential_id == credential_id && scope.credential_version == version
+        })
+    }
+
     pub fn is_main_credential_expired(&self) -> bool {
         self.scopes
             .first()
@@ -1191,13 +1201,18 @@ impl AccessScope {
         Self {
             permissions,
             credential_id,
+            credential_version: 0,
             expires_at: u64::MAX,
             allowed_ips: Default::default(),
         }
     }
 }
 
-fn hash_account(account: &Account) -> u64 {
+fn secret_version(secret: &str) -> u64 {
+    xxh3::xxh3_64(secret.as_bytes()).max(1)
+}
+
+pub(super) fn hash_account(account: &Account) -> u64 {
     let mut s = AHasher::default();
 
     match account {
@@ -1221,13 +1236,20 @@ fn hash_account(account: &Account) -> u64 {
                 }
             }
             hash_permissions(&mut s, &account.permissions);
+            if let Some(credential) = account.password_credential() {
+                credential.secret.hash(&mut s);
+                credential.expires_at.hash(&mut s);
+                credential.allowed_ips.as_slice().hash(&mut s);
+            }
             for credential in account
                 .credentials
                 .iter()
                 .filter_map(|credential| credential.as_secondary_credential())
             {
                 credential.credential_id.hash(&mut s);
+                credential.secret.hash(&mut s);
                 credential.expires_at.hash(&mut s);
+                credential.allowed_ips.as_slice().hash(&mut s);
                 hash_credential_permissions(&mut s, &credential.permissions);
             }
             for group_id in account.member_group_ids.iter() {

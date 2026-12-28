@@ -222,6 +222,7 @@ const _: () = assert!(size_of::<AccessTokenInner>() <= 96);
 pub struct AccessScope {
     pub permissions: Permissions,
     pub credential_id: u32,
+    pub credential_version: u64,
     pub expires_at: u64,
     pub allowed_ips: Box<[IpAddrOrMask]>,
 }

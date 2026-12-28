@@ -8,6 +8,7 @@ use crate::{
     Server,
     auth::{
         AccessToken, AuthRequest, DomainCache, TokenScope,
+        access_token::hash_account,
         credential::{ApiKey, AppPassword},
         oauth::{
             GrantType,
@@ -269,11 +270,11 @@ impl Server {
         } else if let Some(account_id) =
             self.account_id_from_parts(auth_as_local, domain.id).await?
         {
-            if let Some(account) = self
+            if let Some((revision_account, account)) = self
                 .registry()
                 .object::<structs::Account>(account_id.into())
                 .await?
-                .and_then(|account| account.into_user())
+                .and_then(|account| Some((hash_account(&account), account.into_user()?)))
             {
                 let Some(credential) = account.password_credential() else {
                     return Err(trc::AuthEvent::Failed
@@ -295,9 +296,14 @@ impl Server {
                 {
                     SecretVerificationResult::Valid => {
                         is_alias_login = account.name != auth_as_local;
-                        self.access_token(account_id)
-                            .await
-                            .and_then(|token| AccessToken::new(token, req.remote_ip))
+                        self.verified_access_token(
+                            account_id,
+                            revision_account,
+                            u32::MAX,
+                            &credential.secret,
+                        )
+                        .await
+                        .and_then(|token| AccessToken::new(token, req.remote_ip))
                     }
                     SecretVerificationResult::Invalid => Err(trc::AuthEvent::Failed
                         .into_err()
@@ -699,14 +705,14 @@ impl Server {
         remote_ip: IpAddr,
         span_id: u64,
     ) -> trc::Result<AccessToken> {
-        if let Some(account) = self
+        if let Some((revision_account, account)) = self
             .registry()
             .object::<structs::Account>(account_id.into())
             .await?
-            .and_then(|account| account.into_user())
+            .and_then(|account| Some((hash_account(&account), account.into_user()?)))
         {
             // Find credential by credential_id
-            let mut authenticated = false;
+            let mut verified_secret = None;
             for (credential, credential_type) in
                 account.credentials.iter().filter_map(|credential| {
                     credential
@@ -758,14 +764,14 @@ impl Server {
                         }
                     );
 
-                    authenticated = true;
+                    verified_secret = Some(credential.secret.as_str());
                     break;
                 }
             }
 
-            if authenticated {
+            if let Some(secret) = verified_secret {
                 let token = self
-                    .access_token_from_account(account_id, structs::Account::User(account))
+                    .verified_access_token(account_id, revision_account, credential_id, secret)
                     .await?;
 
                 AccessToken::new_scoped(token, credential_id, remote_ip)
@@ -816,7 +822,7 @@ impl Server {
         remote_ip: IpAddr,
     ) -> trc::Result<AccessToken> {
         let account = self.synchronize_account(account).await?;
-        self.access_token_from_account(account.id, account.account)
+        self.signed_in_access_token(account.id, hash_account(&account.account))
             .await
             .and_then(|token| AccessToken::new(token, remote_ip))
     }
