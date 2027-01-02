@@ -402,16 +402,18 @@ def main() -> None:
 
     admin_account_set(update={moved.id: {"aliases": {}}})
     for way in ways:
-        check(way.names(moved), f"{way.label}: the share with it stays")
+        check(way.names(moved), f"{way.label}: the share stays after the account left the domain")
         got = way.share(moved, more=True)
-        check(got == "ok", f"{way.label}: that share can be changed: {got}")
+        check(got == "ok", f"{way.label}: the share with that account can be changed: {got}")
         got = way.share(inside)
-        check(got == "ok" and way.names(moved), f"{way.label}: one can be added next to it: {got}")
+        check(got == "ok" and way.names(moved),
+              f"{way.label}: another share can be added next to it: {got}")
         got = way.unshare(moved)
-        check(got == "ok" and not way.names(moved), f"{way.label}: it can be removed: {got}")
+        check(got == "ok" and not way.names(moved),
+              f"{way.label}: the share with that account can be removed: {got}")
         got = moved.hide(way.share(moved))
         want = missing.hide(way.share(missing))
-        check(got == want != "ok", f"{way.label}: it cannot be added again: {got}")
+        check(got == want != "ok", f"{way.label}: the removed share cannot be added again: {got}")
 
     # An id in a principal URL is only resolved for accounts the login may look up.
     way = Dav(owner, "cal", by_id=True)

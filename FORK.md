@@ -216,8 +216,8 @@ one that does not exist. The rule covers:
   create and update (`acl_validate` in `crates/jmap/src/api/acl.rs`).
 - DAV `ACL` (`crates/dav/src/common/acl/aces.rs`).
 - IMAP `SETACL` and `DELETEACL` (`crates/imap/src/op/acl.rs`). Removing rights
-  the account does not have is refused too, since it is refused for an unknown
-  account.
+  from an account outside the domains that has none is refused too, as for an
+  unknown account.
 - Exchange folder permissions over EWS and MAPI
   (`crates/exchange/src/folders/write/acl.rs`) and EWS delegates
   (`crates/exchange/src/ews/delegate.rs`). EWS checks the accounts of a request
@@ -239,15 +239,12 @@ one that does not exist. The rule covers:
 
 ### Residual behaviour
 
-An owner with several domains can share between two accounts only if one of them
-has an alias in the other's domain. Where unrelated accounts have addresses in
-the same domain, they can share with each other.
+Two accounts of one organisation that are in different domains can share with
+each other only if an alias gives them a domain in common. Unrelated accounts
+with addresses in the same domain can share with each other.
 
 A mail folder created over Exchange below a shared one takes over the shares of
 its parent, those with other domains included, as on upstream.
-
-A delegate rule written over MAPI can forward meeting messages to an account in
-any domain, as a Sieve redirect can. It shares no folder.
 
 ### Accepting the change
 
@@ -260,8 +257,7 @@ cargo test -p common --lib sharing::grantee
 `tests/itsh/sharing_domains.py` checks each way to share except MAPI: an account
 in the owner's domain and one with an alias there are accepted, an account in
 another domain gets the answer of a missing one, and a share whose grantee has
-left the domain can still be changed and removed. It fails on stock 1.4.0, which
-accepts the account in the other domain.
+left the domain can still be changed and removed. It fails on stock 1.4.0.
 
 ## The credential limits patch
 
@@ -737,10 +733,11 @@ still needed. The mailbox role patch adds a second check there, one in
 `Mailbox::set_role` and `with_role` keeps the rule.
 
 The sharing domain patch adds `crates/common/src/sharing/grantee.rs` and calls
-it where upstream looks a new grantee up before its tenant check, plus in
-`handle_set_acl`, in EWS `member_changes` and `write_delegates`. After rebasing,
-look for new code that adds an `AclGrant` from a request, and check that each
-place still answers an unknown account as `Grantees` callers do.
+it where upstream looks a new grantee up before its tenant check, in IMAP
+`handle_set_acl` and in EWS `member_changes` and `write_delegates`. After
+rebasing, look for new code that adds an `AclGrant` from a request, and check
+that each place still answers an account outside the owner's domains like an
+unknown one.
 
 The credential limits patch sits in `secondary_credentials` and
 `update_credential` in `crates/jmap/src/registry/mapping/account/secondary.rs`

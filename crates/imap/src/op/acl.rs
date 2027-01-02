@@ -218,8 +218,8 @@ impl<T: SessionStream> Session<T> {
             .imap_ctx(&arguments.tag, trc::location!())?
             .ok_or_else(unknown_account)?;
 
-        // Removing rights an account does not have is refused too, or it would
-        // tell an account outside the owner's domains from an unknown one
+        // Without a share on the mailbox, an account outside the owner's domains
+        // is answered like an unknown one, also when rights are removed
         if current_mailbox
             .inner
             .acls

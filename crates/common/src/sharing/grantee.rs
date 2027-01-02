@@ -34,8 +34,8 @@ impl<'x> Grantees<'x> {
     }
 
     /// As `find`, for an id the client sent. The account cache does not keep
-    /// missing ids, so a refused account is read from the store as well: answers
-    /// from the cache would tell it from a missing one by their time.
+    /// missing ids, so a refused account is read from the store too, as a missing
+    /// one is.
     pub async fn find_by_id(&mut self, account_id: u32) -> trc::Result<Option<Arc<AccountCache>>> {
         let (exists, grantee) = self.lookup(account_id).await.caused_by(trc::location!())?;
         if exists && grantee.is_none() {
