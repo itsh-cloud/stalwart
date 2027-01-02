@@ -1,7 +1,7 @@
 # ITSH fork of Stalwart
 
 This fork tracks upstream [stalwartlabs/stalwart](https://github.com/stalwartlabs/stalwart)
-and carries eight behavioural patches plus build changes. Everything else is
+and carries nine behavioural patches plus build changes. Everything else is
 upstream.
 
 Base: **v1.4.0**. Branch: **`itsh/v1.4.0`**.
@@ -198,6 +198,70 @@ A `Mailbox/set` update that repeats the current role is not a change and passes.
 `tests/itsh/mailbox_role.py` checks the refusals over JMAP and IMAP, that
 renaming and creating without a role still work, and that the owner and a sharee
 with the share right may set a role.
+
+## The sharing domain patch
+
+A mailbox, calendar, address book or file folder can only be newly shared with
+an account that has an address in one of its owner's domains.
+
+Upstream limits shares to the tenant of the owner, which is `enterprise` code.
+This build has no tenants and limits them to the owner's domains instead.
+
+`Grantees` (`crates/common/src/sharing/grantee.rs`) finds the accounts an owner
+may share with: those whose primary address or an enabled alias is in the same
+domain as one of the owner's. An account outside these domains is answered like
+one that does not exist. The rule covers:
+
+- JMAP `shareWith` of `Mailbox`, `Calendar`, `AddressBook` and `FileNode`, on
+  create and update (`acl_validate` in `crates/jmap/src/api/acl.rs`).
+- DAV `ACL` (`crates/dav/src/common/acl/aces.rs`).
+- IMAP `SETACL` and `DELETEACL` (`crates/imap/src/op/acl.rs`). Removing rights
+  the account does not have is refused too, since it is refused for an unknown
+  account.
+- Exchange folder permissions over EWS and MAPI
+  (`crates/exchange/src/folders/write/acl.rs`) and EWS delegates
+  (`crates/exchange/src/ews/delegate.rs`). EWS checks the accounts of a request
+  before it creates or renames the folder, as it does for unknown addresses.
+
+### Scope and cost
+
+- The owner of the item counts, not the login that shares it, so a sharee with
+  the share right and a login with `impersonate` follow the owner's domains.
+- A group is a grantee by its own addresses, not by those of its members.
+- Existing shares stay and can be changed and removed, also when the grantee has
+  no address in the owner's domains, or no longer has one.
+- The delegates of a resource account (`delegateIds` of `x:Account/set`) are set
+  by an administrator and may be in any domain.
+- Shares are checked when they are added. The check costs one cached account
+  lookup for the owner, and the lookup of each new grantee that upstream already
+  makes. EWS folder permissions and delegates look a new grantee up twice. A
+  refused id is also read from the store, as a missing one is.
+
+### Residual behaviour
+
+An owner with several domains can share between two accounts only if one of them
+has an alias in the other's domain. Where unrelated accounts have addresses in
+the same domain, they can share with each other.
+
+A mail folder created over Exchange below a shared one takes over the shares of
+its parent, those with other domains included, as on upstream.
+
+A delegate rule written over MAPI can forward meeting messages to an account in
+any domain, as a Sieve redirect can. It shares no folder.
+
+### Accepting the change
+
+A unit test next to the rule covers which addresses match:
+
+```sh
+cargo test -p common --lib sharing::grantee
+```
+
+`tests/itsh/sharing_domains.py` checks each way to share except MAPI: an account
+in the owner's domain and one with an alias there are accepted, an account in
+another domain gets the answer of a missing one, and a share whose grantee has
+left the domain can still be changed and removed. It fails on stock 1.4.0, which
+accepts the account in the other domain.
 
 ## The credential limits patch
 
@@ -462,7 +526,8 @@ lookups to every account and is the only setting that gates the Exchange address
 book. A multi-tenant deployment needs both off. `listMailingLists`, off by
 default, adds mailing lists to the JMAP principal lookups and only applies with
 `allowDirectoryQueries` on. With Exchange on, `GetMailTips` answers across
-tenants whatever these are set to.
+tenants whatever these are set to. New shares stay within the owner's domains
+(see "The sharing domain patch").
 
 ## Patches upstream absorbed
 
@@ -670,6 +735,12 @@ still needed. The mailbox role patch adds a second check there, one in
 `crates/imap/src/op/create.rs` and the share right in `ROLE_RIGHTS` in
 `crates/imap/src/op/metadata/set.rs`. After rebasing, check that every caller of
 `Mailbox::set_role` and `with_role` keeps the rule.
+
+The sharing domain patch adds `crates/common/src/sharing/grantee.rs` and calls
+it where upstream looks a new grantee up before its tenant check, plus in
+`handle_set_acl`, in EWS `member_changes` and `write_delegates`. After rebasing,
+look for new code that adds an `AclGrant` from a request, and check that each
+place still answers an unknown account as `Grantees` callers do.
 
 The credential limits patch sits in `secondary_credentials` and
 `update_credential` in `crates/jmap/src/registry/mapping/account/secondary.rs`
