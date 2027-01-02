@@ -13,7 +13,7 @@ use super::{
     service::is_own,
 };
 use crate::rules::{load_rules, sidecar::sidecar_forwards_to};
-use common::Server;
+use common::{Server, sharing::grantee::Grantees};
 use email::sieve::rules::ForwarderId;
 use exchange_proto::{
     ews::{
@@ -366,10 +366,21 @@ async fn write_delegates<'u, 'x: 'u>(
         DelegateEdit::Add => None,
         DelegateEdit::Update | DelegateEdit::Remove => current.as_ref(),
     };
+    let mut grantees = Grantees::of(server, account_id);
     for (user_id, user) in users {
         let resolved = match rule::resolve(server, user_id, lookup).await? {
             Some(Resolved::Orphan(_)) if edit != DelegateEdit::Remove => None,
             resolved => resolved.map(Resolved::into_principal),
+        };
+        let resolved = match resolved {
+            Some(principal)
+                if principal.id != account_id
+                    && !members.iter().any(|member| member.id == principal.id)
+                    && grantees.find(principal.id).await?.is_none() =>
+            {
+                None
+            }
+            resolved => resolved,
         };
         let answer = match resolved {
             None => Err((ResponseCode::ErrorDelegateNoUser, NO_USER)),

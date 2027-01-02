@@ -14,7 +14,8 @@ use common::{
     network::SessionStream,
     sharing::{
         EffectiveAcl,
-        grants::{ShareUpdate, ShareViolation},
+        grantee::Grantees,
+        grants::{AclGrantLookup, ShareUpdate, ShareViolation},
     },
     storage::index::ObjectIndexBuilder,
 };
@@ -203,18 +204,35 @@ impl<T: SessionStream> Session<T> {
             .imap_ctx(&arguments.tag, trc::location!())?;
 
         // Obtain principal id
+        let unknown_account = || {
+            trc::ImapEvent::Error
+                .into_err()
+                .details("Account does not exist")
+                .id(arguments.tag.clone())
+                .caused_by(trc::location!())
+        };
         let acl_account_id = data
             .server
             .account_id_from_email(arguments.identifier.as_ref().unwrap(), false)
             .await
             .imap_ctx(&arguments.tag, trc::location!())?
-            .ok_or_else(|| {
-                trc::ImapEvent::Error
-                    .into_err()
-                    .details("Account does not exist")
-                    .id(arguments.tag.clone())
-                    .caused_by(trc::location!())
-            })?;
+            .ok_or_else(unknown_account)?;
+
+        // Removing rights an account does not have is refused too, or it would
+        // tell an account outside the owner's domains from an unknown one
+        if current_mailbox
+            .inner
+            .acls
+            .as_slice()
+            .grants_of(acl_account_id)
+            .is_empty()
+        {
+            Grantees::of(&data.server, mailbox_id.account_id)
+                .find(acl_account_id)
+                .await
+                .imap_ctx(&arguments.tag, trc::location!())?
+                .ok_or_else(unknown_account)?;
+        }
 
         // Prepare changes
         let mut mailbox = current_mailbox.inner.clone();
@@ -260,7 +278,7 @@ impl<T: SessionStream> Session<T> {
                 }
             }
         } else if !rights.is_empty() && matches!(op, ModRightsOp::Add | ModRightsOp::Replace) {
-            #[cfg_attr(not(feature = "enterprise"), allow(unused_variables))]
+            #[cfg(feature = "enterprise")]
             let grantee = data
                 .server
                 .account(acl_account_id)

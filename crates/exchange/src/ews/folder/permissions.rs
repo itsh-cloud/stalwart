@@ -18,7 +18,11 @@ use crate::{
     store::{FolderKind, FolderRef},
 };
 use ahash::AHashMap;
-use common::{GroupwareResources, MessageStoreCache, Server, auth::AccessToken};
+use common::{
+    GroupwareResources, MessageStoreCache, Server,
+    auth::AccessToken,
+    sharing::{grantee::Grantees, grants::AclGrantLookup},
+};
 use email::cache::{MessageCacheFetch, mailbox::MailboxCacheAccess};
 use exchange_proto::ews::{
     Status,
@@ -347,10 +351,12 @@ pub(crate) async fn member_changes(
     server: &Server,
     set: Option<&PermissionSet<'_>>,
     owner_id: u32,
+    current: &[AclGrant],
 ) -> trc::Result<Result<Vec<MemberChange>, Status<'static>>> {
     let Some(set) = set else {
         return Ok(Ok(Vec::new()));
     };
+    let mut grantees = Grantees::of(server, owner_id);
     let mut changes = Vec::with_capacity(set.permissions.len());
     for entry in &set.permissions {
         let rights = match requested_rights(entry) {
@@ -373,6 +379,12 @@ pub(crate) async fn member_changes(
         };
         match server.account_id_from_email(address, false).await? {
             Some(account_id) if account_id == owner_id => {}
+            Some(account_id)
+                if current.grants_of(account_id).is_empty()
+                    && grantees.find(account_id).await?.is_none() =>
+            {
+                return Ok(Err(PermissionError::UnknownUser.status()));
+            }
             Some(account_id) => changes.push(MemberChange::Add { account_id, rights }),
             None => return Ok(Err(PermissionError::UnknownUser.status())),
         }
@@ -389,6 +401,35 @@ pub(crate) async fn member_changes(
         return Ok(Err(PermissionError::DuplicateUser.status()));
     }
     Ok(Ok(changes))
+}
+
+pub(crate) async fn current_grants(
+    server: &Server,
+    account_id: u32,
+    node: FolderNode,
+) -> trc::Result<Vec<AclGrant>> {
+    let FolderNode::Stored(FolderRef { kind, id }) = node else {
+        return Ok(Vec::new());
+    };
+    let collection = match kind {
+        FolderKind::Mailbox => {
+            return Ok(server
+                .get_cached_messages(account_id)
+                .await?
+                .mailbox_by_id(&id)
+                .map(|mailbox| mailbox.acls.to_vec())
+                .unwrap_or_default());
+        }
+        FolderKind::Calendar => SyncCollection::Calendar,
+        FolderKind::AddressBook => SyncCollection::AddressBook,
+        FolderKind::Virtual | FolderKind::FileNode => return Ok(Vec::new()),
+    };
+    Ok(server
+        .fetch_groupware_resources(account_id, account_id, collection)
+        .await?
+        .container_resource_by_id(id)
+        .map(|resource| resource.acls().to_vec())
+        .unwrap_or_default())
 }
 
 pub(crate) async fn set_permissions(

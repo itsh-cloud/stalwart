@@ -9,7 +9,7 @@ use crate::{
     DavError, DavResourceName, common::propfind::ExpandedPrincipals, principal::AccountHrefs,
     request::DavRequest,
 };
-use common::sharing::EffectiveAcl;
+use common::sharing::{EffectiveAcl, grantee::Grantees, grants::AclGrantLookup};
 use dav_proto::schema::{
     request::{Acl as AclRequest, PropFind},
     response::{Ace, BaseCondition, GrantDeny, Href, Principal},
@@ -42,6 +42,7 @@ impl DavRequest<'_> {
         #[cfg(feature = "enterprise")]
         let mut owner_tenant_id = None;
         // SPDX-SnippetEnd
+        let mut grantees = Grantees::of(self.server, owner_id);
         for ace in request.aces {
             if ace.invert {
                 return Err(DavError::forbidden(BaseCondition::NoInvert));
@@ -67,13 +68,27 @@ impl DavRequest<'_> {
             }
 
             let principal_id = self.resolve_grantee(&principal, current).await?;
+            let (found, unknown) = if !current.grants_of(principal_id).is_empty() {
+                (
+                    self.server.try_account(principal_id).await,
+                    BaseCondition::RecognizedPrincipal,
+                )
+            } else if is_principal_id_href(&principal.0) {
+                (
+                    grantees.find_by_id(principal_id).await,
+                    BaseCondition::RecognizedPrincipal,
+                )
+            } else {
+                // What resolve_grantee answers for an unknown address
+                (
+                    grantees.find(principal_id).await,
+                    BaseCondition::AllowedPrincipal,
+                )
+            };
             #[cfg_attr(not(feature = "enterprise"), allow(unused_variables))]
-            let grantee = self
-                .server
-                .try_account(principal_id)
-                .await
+            let grantee = found
                 .caused_by(trc::location!())?
-                .ok_or_else(|| DavError::forbidden(BaseCondition::RecognizedPrincipal))?;
+                .ok_or_else(|| DavError::forbidden(unknown))?;
 
             // SPDX-SnippetBegin
             // SPDX-FileCopyrightText: 2020 Stalwart Labs <hello@stalw.art>

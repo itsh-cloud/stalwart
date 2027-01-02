@@ -13,6 +13,7 @@ use common::{
     auth::AccessToken,
     sharing::{
         EffectiveAcl,
+        grantee::Grantees,
         grants::{AclGrantLookup, ShareUpdate, ShareViolation},
     },
     storage::index::ObjectIndexBuilder,
@@ -223,13 +224,14 @@ async fn validate_grants(
     #[cfg(feature = "enterprise")]
     let mut owner_tenant_id = None;
     // SPDX-SnippetEnd
+    let mut grantees = Grantees::of(server, owner_id);
     for grant in grants {
         if !current.grants_of(grant.account_id).is_empty() {
             continue;
         }
         #[cfg_attr(not(feature = "enterprise"), allow(unused_variables))]
-        let Some(grantee) = server
-            .try_account(grant.account_id)
+        let Some(grantee) = grantees
+            .find_by_id(grant.account_id)
             .await
             .caused_by(trc::location!())?
         else {

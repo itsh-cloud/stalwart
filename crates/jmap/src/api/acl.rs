@@ -10,6 +10,7 @@ use common::{
     auth::AccessToken,
     sharing::{
         EffectiveAcl,
+        grantee::Grantees,
         grants::{AclGrantLookup, ShareUpdate, ShareViolation},
     },
 };
@@ -326,12 +327,13 @@ impl JmapAcl for Server {
         #[cfg(feature = "enterprise")]
         let mut owner_tenant_id = None;
         // SPDX-SnippetEnd
+        let mut grantees = Grantees::of(self, owner_id);
         for grant in grants {
             if !current.grants_of(grant.account_id).is_empty() {
                 continue;
             }
             #[cfg_attr(not(feature = "enterprise"), allow(unused_variables))]
-            let grantee = match self.try_account(grant.account_id).await {
+            let grantee = match grantees.find_by_id(grant.account_id).await {
                 Ok(Some(grantee)) => grantee,
                 Ok(None) => {
                     return Err(ShareValidationError::InvalidAccountId(Id::from(

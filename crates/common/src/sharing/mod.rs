@@ -10,6 +10,7 @@ use types::acl::{Acl, AclGrant, ArchivedAclGrant};
 use utils::map::bitmap::Bitmap;
 
 pub mod file;
+pub mod grantee;
 pub mod grants;
 pub mod notification;
 pub mod resources;

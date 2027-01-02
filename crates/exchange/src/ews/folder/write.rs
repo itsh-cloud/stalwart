@@ -7,7 +7,7 @@
 use super::{
     ACCESS_DENIED, FolderSelector, FolderVariant, cross_mailbox_status, crosses_mailbox, folder_id,
     folder_not_found, parent_folder_status,
-    permissions::{member_changes, set_permissions},
+    permissions::{current_grants, member_changes, set_permissions},
     resolve_folder,
 };
 use crate::{
@@ -151,7 +151,7 @@ pub(crate) async fn create_folder(
             WritableFolder::Mailbox | WritableFolder::Virtual => FolderVariant::Folder,
         };
         let changes = match &fields.permission_set {
-            Some(set) => match member_changes(server, Some(set), account_id).await? {
+            Some(set) => match member_changes(server, Some(set), account_id, &[]).await? {
                 Ok(changes) => Some(changes),
                 Err(status) => {
                     results.push(Err(status));
@@ -219,13 +219,16 @@ pub(crate) async fn update_folder(
             }
         };
         let changes = match edit.permissions {
-            Some(set) => match member_changes(server, set, account_id).await? {
-                Ok(changes) => Some(changes),
-                Err(status) => {
-                    results.push(Err(status));
-                    continue;
+            Some(set) => {
+                let current = current_grants(server, account_id, entry.node).await?;
+                match member_changes(server, set, account_id, &current).await? {
+                    Ok(changes) => Some(changes),
+                    Err(status) => {
+                        results.push(Err(status));
+                        continue;
+                    }
                 }
-            },
+            }
             None => None,
         };
         let mut written = None;
