@@ -15,13 +15,15 @@ library only. Each prints one line per check and exits non-zero if any fails.
 | `mdn_hooks.py` | read receipts sent with `MDN/send` or over EWS run the DATA-stage MTA hooks |
 | `oauth_scoped_credentials.py` | an app password or API key cannot authorize an OAuth client |
 | `rcpt_fail_limit.py` | failed recipients of a login are limited per login, not per IP |
+| `sharing_domains.py` | a new share needs a grantee with an address in one of the owner's domains, over JMAP, DAV, IMAP and EWS |
 | `webui_dir.py` | an Application whose `resourceUrl` names a directory is served from it, also after a restart on a changed image |
 
 `rcpt_fail_limit.py` and `exchange.py` change the server's abuse ban rate and
 recipient stage settings. `exchange.py` also turns Exchange on and changes
 `allowDirectoryQueries` in the Sharing settings. `mdn_hooks.py` registers an
-MTA hook while it runs and turns Exchange on for its last case, then off. Run
-`exchange.py` last, since it expects Exchange off and leaves it on.
+MTA hook while it runs and turns Exchange on for its last case, then off.
+`sharing_domains.py` turns Exchange and `allowDirectoryQueries` on while it runs,
+then off. Run `exchange.py` last, since it expects Exchange off and leaves it on.
 `webui_dir.py` adds an Application. Every other script creates accounts. Use a
 scratch server only.
 
